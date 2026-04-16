@@ -6,12 +6,13 @@ use backend::{
 };
 use futures::{channel::mpsc, stream::StreamExt};
 use gpui::{
-    div, prelude::*, px, rgb, size, App, Application, Bounds, Context, Entity, KeyBinding,
+    div, prelude::*, px, relative, rgb, size, App, Application, Bounds, Context, Entity, KeyBinding,
     Render, Window, WindowBounds, WindowOptions,
 };
 use number_input::{NumericField, ResizeParent};
 use rfd::FileDialog;
 use std::collections::HashMap;
+use std::fs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ModeKey {
@@ -80,6 +81,10 @@ struct ImageToolApp {
     total: usize,
     last_processed: Option<String>,
     file_status: HashMap<String, FileStatus>,
+    /// 从磁盘读取；处理完成后可用结果中的值覆盖
+    file_original_bytes: HashMap<String, Option<u64>>,
+    /// 仅处理成功时写入输出文件大小
+    file_output_bytes: HashMap<String, u64>,
 }
 
 impl ImageToolApp {
@@ -106,7 +111,14 @@ impl ImageToolApp {
             total: 0,
             last_processed: None,
             file_status: HashMap::new(),
+            file_original_bytes: HashMap::new(),
+            file_output_bytes: HashMap::new(),
         }
+    }
+
+    fn record_original_size(&mut self, path: &str) {
+        let len = fs::metadata(path).ok().map(|m| m.len());
+        self.file_original_bytes.insert(path.to_string(), len);
     }
 
     fn build_mode(&self) -> CompressMode {
@@ -139,6 +151,7 @@ impl ImageToolApp {
             for path in selected {
                 let p = path.to_string_lossy().into_owned();
                 if !self.paths.contains(&p) {
+                    self.record_original_size(&p);
                     self.paths.push(p);
                 }
             }
@@ -156,6 +169,7 @@ impl ImageToolApp {
             } else {
                 for p in files {
                     if !self.paths.contains(&p) {
+                        self.record_original_size(&p);
                         self.paths.push(p);
                     }
                 }
@@ -176,6 +190,8 @@ impl ImageToolApp {
         self.paths.clear();
         self.output_dir = None;
         self.file_status.clear();
+        self.file_original_bytes.clear();
+        self.file_output_bytes.clear();
         self.completed = 0;
         self.total = 0;
         self.last_processed = None;
@@ -199,6 +215,7 @@ impl ImageToolApp {
             self.file_status.insert(p.clone(), FileStatus::Pending);
         }
         self.status_text = format!("处理中... 0 / {}", self.paths.len());
+        self.file_output_bytes.clear();
         cx.notify();
 
         let request = BatchRequest {
@@ -225,6 +242,15 @@ impl ImageToolApp {
                             app.completed = done;
                             app.total = event.total;
                             app.last_processed = Some(event.path.clone());
+                            if let Some(ob) = result.original_bytes {
+                                app.file_original_bytes
+                                    .insert(event.path.clone(), Some(ob));
+                            }
+                            if result.success {
+                                if let Some(nb) = result.output_bytes {
+                                    app.file_output_bytes.insert(event.path.clone(), nb);
+                                }
+                            }
                             app.file_status.insert(
                                 event.path.clone(),
                                 if result.success {
@@ -279,6 +305,16 @@ fn short_name(path: &str) -> String {
         .to_string()
 }
 
+fn format_bytes_u64(v: u64) -> String {
+    if v < 1024 {
+        format!("{v} B")
+    } else if v < 1024 * 1024 {
+        format!("{:.1} KB", v as f64 / 1024.0)
+    } else {
+        format!("{:.2} MB", v as f64 / (1024.0 * 1024.0))
+    }
+}
+
 /// 参考源项目 Sidebar.vue 中 PNG 等级说明
 fn png_level_hint(level: u8) -> &'static str {
     match level.clamp(1, 6) {
@@ -309,7 +345,7 @@ fn mode_radio_card(
     div()
         .id(id)
         .px_3()
-        .py_2()
+        .py_1p5()
         .bg(bg)
         .rounded_md()
         .border_1()
@@ -359,7 +395,7 @@ fn btn_primary(
     div()
         .id(id)
         .px_3()
-        .py_2()
+        .py_1p5()
         .bg(rgb(0x6366f1))
         .text_color(rgb(0xffffff))
         .rounded_md()
@@ -382,7 +418,7 @@ fn btn_outline(
     div()
         .id(id)
         .px_3()
-        .py_2()
+        .py_1p5()
         .bg(bg)
         .text_color(text_color)
         .rounded_md()
@@ -431,10 +467,6 @@ fn action_button(
 
 impl Render for ImageToolApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let png_bar = 24.0 * self.png_level as f32;
-        let jpeg_bar = 1.6 * self.jpeg_quality as f32;
-        let webp_bar = 1.6 * self.webp_quality as f32;
-
         div()
             .size_full()
             .bg(rgb(0xf5f7fa))
@@ -456,8 +488,6 @@ impl Render for ImageToolApp {
                             .w(px(260.0))
                             .h_full()
                             .bg(rgb(0xffffff))
-                            .border_r_1()
-                            .border_color(rgb(0xdde1ee))
                             .rounded_md()
                             .p_3()
                             .flex()
@@ -620,7 +650,7 @@ impl Render for ImageToolApp {
                                             .child(
                                                 div()
                                                     .h(px(8.0))
-                                                    .w(px(png_bar))
+                                                    .w(relative(self.png_level as f32 / 6.0))
                                                     .bg(rgb(0x6366f1))
                                                     .rounded_full(),
                                             ),
@@ -671,7 +701,7 @@ impl Render for ImageToolApp {
                                             .child(
                                                 div()
                                                     .h(px(8.0))
-                                                    .w(px(jpeg_bar))
+                                                    .w(relative(self.jpeg_quality as f32 / 100.0))
                                                     .bg(rgb(0x6366f1))
                                                     .rounded_full(),
                                             ),
@@ -727,7 +757,7 @@ impl Render for ImageToolApp {
                                             } else {
                                                 div()
                                                     .h(px(8.0))
-                                                    .w(px(webp_bar))
+                                                    .w(relative(self.webp_quality as f32 / 100.0))
                                                     .bg(rgb(0x6366f1))
                                                     .rounded_full()
                                             }),
@@ -821,7 +851,7 @@ impl Render for ImageToolApp {
                                                 div()
                                                     .id("run_or_stop")
                                                     .px_3()
-                                                    .py_2()
+                                                    .py_1p5()
                                                     .bg(if self.is_processing {
                                                         rgb(0xef4444)
                                                     } else {
@@ -853,7 +883,15 @@ impl Render for ImageToolApp {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(0x8b90a5))
-                                            .child("未指定输出目录时，结果保存在源文件同目录"),
+                                            .child(match &self.output_dir {
+                                                Some(dir) => {
+                                                    format!("输出目录：{}", dir)
+                                                }
+                                                None => {
+                                                    "未指定输出目录时，结果保存在源文件同目录"
+                                                        .to_string()
+                                                }
+                                            }),
                                     )
                                     .child(
                                         div()
@@ -908,19 +946,71 @@ impl Render for ImageToolApp {
                                                                 .flex()
                                                                 .items_center()
                                                                 .justify_between()
+                                                                .gap_2()
                                                                 .bg(rgb(0xf9faff))
                                                                 .rounded_sm()
                                                                 .px_2()
                                                                 .py_1()
-                                                                .child(div().text_sm().child(
-                                                                    format!(
-                                                                        "{}. {}",
-                                                                        idx + 1,
-                                                                        short_name(path)
-                                                                    ),
-                                                                ))
                                                                 .child(
                                                                     div()
+                                                                        .flex_1()
+                                                                        .min_w_0()
+                                                                        .flex()
+                                                                        .flex_col()
+                                                                        .gap_0p5()
+                                                                        .child(
+                                                                            div().text_sm().child(
+                                                                                format!(
+                                                                                    "{}. {}",
+                                                                                    idx + 1,
+                                                                                    short_name(path)
+                                                                                ),
+                                                                            ),
+                                                                        )
+                                                                        .child({
+                                                                            let orig = self
+                                                                                .file_original_bytes
+                                                                                .get(path)
+                                                                                .copied()
+                                                                                .flatten();
+                                                                            let out = self
+                                                                                .file_output_bytes
+                                                                                .get(path)
+                                                                                .copied();
+                                                                            let size_text =
+                                                                                match (
+                                                                                    status,
+                                                                                    orig,
+                                                                                    out,
+                                                                                ) {
+                                                                                    (
+                                                                                        FileStatus::Success,
+                                                                                        Some(o),
+                                                                                        Some(ot),
+                                                                                    ) => format!(
+                                                                                        "{} → {}",
+                                                                                        format_bytes_u64(o),
+                                                                                        format_bytes_u64(ot)
+                                                                                    ),
+                                                                                    (
+                                                                                        FileStatus::Success,
+                                                                                        Some(o),
+                                                                                        None,
+                                                                                    ) => format_bytes_u64(o),
+                                                                                    (_, Some(o), _) => {
+                                                                                        format_bytes_u64(o)
+                                                                                    }
+                                                                                    _ => "-".to_string(),
+                                                                                };
+                                                                            div()
+                                                                                .text_xs()
+                                                                                .text_color(rgb(0x8b90a5))
+                                                                                .child(size_text)
+                                                                        }),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .flex_shrink_0()
                                                                         .text_xs()
                                                                         .bg(badge_bg)
                                                                         .text_color(badge_fg)
