@@ -1,0 +1,15 @@
+[package]
+name = "z-img-tools-gpui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+futures = "0.3"
+gpui = "0.2.2"
+image = "0.25.10"
+oxipng = "10.1.0"
+rfd = "0.17.2"
+serde = { version = "1.0.228", features = ["derive"] }
+thiserror = "2.0.18"
+unicode-segmentation = "1.12"
+webp = "0.3.1"
