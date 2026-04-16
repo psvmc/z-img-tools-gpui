@@ -85,6 +85,8 @@ struct ImageToolApp {
     file_original_bytes: HashMap<String, Option<u64>>,
     /// 仅处理成功时写入输出文件大小
     file_output_bytes: HashMap<String, u64>,
+    /// 源路径 → 输出文件完整路径（成功时由后端写入）
+    file_output_paths: HashMap<String, String>,
 }
 
 impl ImageToolApp {
@@ -100,8 +102,8 @@ impl ImageToolApp {
             is_processing: false,
             rename: false,
             png_level: 3,
-            jpeg_quality: 90,
-            webp_quality: 90,
+            jpeg_quality: snap_quality_60_100(90),
+            webp_quality: snap_quality_60_100(90),
             webp_lossless: false,
             resize_width: 1920,
             resize_height: 0,
@@ -113,6 +115,7 @@ impl ImageToolApp {
             file_status: HashMap::new(),
             file_original_bytes: HashMap::new(),
             file_output_bytes: HashMap::new(),
+            file_output_paths: HashMap::new(),
         }
     }
 
@@ -127,10 +130,10 @@ impl ImageToolApp {
                 level: self.png_level,
             },
             ModeKey::Jpeg => CompressMode::Jpeg {
-                quality: self.jpeg_quality,
+                quality: snap_quality_60_100(self.jpeg_quality),
             },
             ModeKey::Webp => CompressMode::Webp {
-                quality: self.webp_quality,
+                quality: snap_quality_60_100(self.webp_quality),
                 lossless: self.webp_lossless,
             },
             ModeKey::Resize => CompressMode::Resize {
@@ -192,6 +195,7 @@ impl ImageToolApp {
         self.file_status.clear();
         self.file_original_bytes.clear();
         self.file_output_bytes.clear();
+        self.file_output_paths.clear();
         self.completed = 0;
         self.total = 0;
         self.last_processed = None;
@@ -216,6 +220,7 @@ impl ImageToolApp {
         }
         self.status_text = format!("处理中... 0 / {}", self.paths.len());
         self.file_output_bytes.clear();
+        self.file_output_paths.clear();
         cx.notify();
 
         let request = BatchRequest {
@@ -249,6 +254,10 @@ impl ImageToolApp {
                             if result.success {
                                 if let Some(nb) = result.output_bytes {
                                     app.file_output_bytes.insert(event.path.clone(), nb);
+                                }
+                                if let Some(out_path) = result.output_path {
+                                    app.file_output_paths
+                                        .insert(event.path.clone(), out_path);
                                 }
                             }
                             app.file_status.insert(
@@ -325,6 +334,124 @@ fn png_level_hint(level: u8) -> &'static str {
         5 => "强力 — 高压缩率，耗时较长",
         _ => "极限 — 最高压缩率，耗时最长",
     }
+}
+
+const PNG_LEVEL_IDS: [&str; 6] = [
+    "png_lvl_1", "png_lvl_2", "png_lvl_3", "png_lvl_4", "png_lvl_5", "png_lvl_6",
+];
+
+/// JPG/WebP 质量：60–100，步长 10
+const QUALITY_STEPS: [u8; 5] = [60, 70, 80, 90, 100];
+
+const JPEG_QUALITY_IDS: [&str; 5] = [
+    "jpeg_q_60", "jpeg_q_70", "jpeg_q_80", "jpeg_q_90", "jpeg_q_100",
+];
+
+const WEBP_QUALITY_IDS: [&str; 5] = [
+    "webp_q_60", "webp_q_70", "webp_q_80", "webp_q_90", "webp_q_100",
+];
+
+fn snap_quality_60_100(q: u8) -> u8 {
+    let q = q.clamp(60, 100);
+    let step = ((q - 60 + 5) / 10).min(4);
+    60 + step * 10
+}
+
+fn set_jpeg_quality(this: &mut ImageToolApp, q: u8) {
+    this.jpeg_quality = q;
+}
+
+fn set_webp_quality(this: &mut ImageToolApp, q: u8) {
+    this.webp_quality = q;
+}
+
+/// 质量 60–100 分段点选（与 PNG 等级条同款交互）
+fn quality_segments(
+    current: u8,
+    ids: [&'static str; 5],
+    cx: &mut Context<ImageToolApp>,
+    apply: fn(&mut ImageToolApp, u8),
+) -> impl IntoElement {
+    div()
+        .flex()
+        .w_full()
+        .gap_1()
+        .children(QUALITY_STEPS.iter().copied().enumerate().map(|(i, q)| {
+            let active = q == current;
+            div()
+                .id(ids[i])
+                .flex_1()
+                .min_w(px(28.0))
+                .py_1p5()
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .font_weight(if active {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    rgb(0xffffff)
+                } else {
+                    rgb(0x6b7280)
+                })
+                .bg(if active {
+                    rgb(0x6366f1)
+                } else {
+                    rgb(0xf0f2f8)
+                })
+                .child(format!("{q}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    apply(this, q);
+                    cx.notify();
+                }))
+        }))
+}
+
+/// PNG 等级 1–6 分段点选，替代「等级 − / +」
+fn png_level_segments(current: u8, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    div()
+        .flex()
+        .w_full()
+        .gap_1()
+        .children((1_u8..=6).map(|lv| {
+            let active = lv == current;
+            div()
+                .id(PNG_LEVEL_IDS[(lv - 1) as usize])
+                .flex_1()
+                .min_w(px(28.0))
+                .py_1p5()
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .font_weight(if active {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_color(if active {
+                    rgb(0xffffff)
+                } else {
+                    rgb(0x6b7280)
+                })
+                .bg(if active {
+                    rgb(0x6366f1)
+                } else {
+                    rgb(0xf0f2f8)
+                })
+                .child(format!("{lv}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.png_level = lv;
+                    cx.notify();
+                }))
+        }))
 }
 
 fn mode_radio_card(
@@ -406,12 +533,10 @@ fn btn_primary(
         .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
 }
 
-fn btn_outline(
+/// 实心青绿，与紫色主按钮区分
+fn btn_teal_solid(
     id: &'static str,
     label: &'static str,
-    border_color: gpui::Rgba,
-    text_color: gpui::Rgba,
-    bg: gpui::Rgba,
     cx: &mut Context<ImageToolApp>,
     on_click: impl Fn(&mut ImageToolApp, &mut Context<ImageToolApp>) + 'static,
 ) -> impl IntoElement {
@@ -419,11 +544,9 @@ fn btn_outline(
         .id(id)
         .px_3()
         .py_1p5()
-        .bg(bg)
-        .text_color(text_color)
+        .bg(rgb(0x0d9488))
+        .text_color(rgb(0xffffff))
         .rounded_md()
-        .border_1()
-        .border_color(border_color)
         .cursor_pointer()
         .text_sm()
         .font_weight(gpui::FontWeight::MEDIUM)
@@ -431,38 +554,45 @@ fn btn_outline(
         .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
 }
 
-fn btn_danger_outline(
+/// 实心灰蓝，输出目录等次要操作
+fn btn_slate_solid(
     id: &'static str,
     label: &'static str,
     cx: &mut Context<ImageToolApp>,
     on_click: impl Fn(&mut ImageToolApp, &mut Context<ImageToolApp>) + 'static,
 ) -> impl IntoElement {
-    btn_outline(
-        id,
-        label,
-        rgb(0xef4444),
-        rgb(0xef4444),
-        rgb(0xffffff),
-        cx,
-        on_click,
-    )
+    div()
+        .id(id)
+        .px_3()
+        .py_1p5()
+        .bg(rgb(0x64748b))
+        .text_color(rgb(0xffffff))
+        .rounded_md()
+        .cursor_pointer()
+        .text_sm()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .child(label)
+        .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
 }
 
-fn action_button(
+fn btn_danger_solid(
     id: &'static str,
     label: &'static str,
     cx: &mut Context<ImageToolApp>,
     on_click: impl Fn(&mut ImageToolApp, &mut Context<ImageToolApp>) + 'static,
 ) -> impl IntoElement {
-    btn_outline(
-        id,
-        label,
-        rgb(0xdde1ee),
-        rgb(0x1a1d2e),
-        rgb(0xffffff),
-        cx,
-        on_click,
-    )
+    div()
+        .id(id)
+        .px_3()
+        .py_1p5()
+        .bg(rgb(0xef4444))
+        .text_color(rgb(0xffffff))
+        .rounded_md()
+        .cursor_pointer()
+        .text_sm()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .child(label)
+        .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
 }
 
 impl Render for ImageToolApp {
@@ -661,19 +791,7 @@ impl Render for ImageToolApp {
                                             .text_color(rgb(0x8b90a5))
                                             .child(png_level_hint(self.png_level)),
                                     )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap_2()
-                                            .child(action_button("png_level_down", "等级 -", cx, |this, cx| {
-                                                this.png_level = this.png_level.saturating_sub(1).max(1);
-                                                cx.notify();
-                                            }))
-                                            .child(action_button("png_level_up", "等级 +", cx, |this, cx| {
-                                                this.png_level = (this.png_level + 1).min(6);
-                                                cx.notify();
-                                            })),
-                                    ),
+                                    .child(png_level_segments(self.png_level, cx)),
                                 ModeKey::Jpeg => div()
                                     .flex()
                                     .flex_col()
@@ -706,20 +824,12 @@ impl Render for ImageToolApp {
                                                     .rounded_full(),
                                             ),
                                     )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap_2()
-                                            .child(action_button("jpeg_down", "质量 -", cx, |this, cx| {
-                                                this.jpeg_quality =
-                                                    this.jpeg_quality.saturating_sub(5).max(1);
-                                                cx.notify();
-                                            }))
-                                            .child(action_button("jpeg_up", "质量 +", cx, |this, cx| {
-                                                this.jpeg_quality = (this.jpeg_quality + 5).min(100);
-                                                cx.notify();
-                                            })),
-                                    ),
+                                    .child(quality_segments(
+                                        self.jpeg_quality,
+                                        JPEG_QUALITY_IDS,
+                                        cx,
+                                        set_jpeg_quality,
+                                    )),
                                 ModeKey::Webp => div()
                                     .flex()
                                     .flex_col()
@@ -765,20 +875,68 @@ impl Render for ImageToolApp {
                                     .child(
                                         div()
                                             .flex()
-                                            .gap_2()
-                                            .child(action_button("webp_down", "质量 -", cx, |this, cx| {
-                                                this.webp_quality =
-                                                    this.webp_quality.saturating_sub(5).max(1);
-                                                cx.notify();
-                                            }))
-                                            .child(action_button("webp_up", "质量 +", cx, |this, cx| {
-                                                this.webp_quality = (this.webp_quality + 5).min(100);
-                                                cx.notify();
-                                            }))
-                                            .child(action_button("webp_lossless", "无损", cx, |this, cx| {
-                                                this.webp_lossless = !this.webp_lossless;
-                                                cx.notify();
-                                            })),
+                                            .w_full()
+                                            .gap_1()
+                                            .items_center()
+                                            .child(if self.webp_lossless {
+                                                div()
+                                                    .flex_1()
+                                                    .min_w(px(0.))
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .bg(rgb(0xf0f2f8))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .text_xs()
+                                                    .text_color(rgb(0x8b90a5))
+                                                    .child("无损模式")
+                                            } else {
+                                                div()
+                                                    .flex_1()
+                                                    .min_w(px(0.))
+                                                    .child(quality_segments(
+                                                        self.webp_quality,
+                                                        WEBP_QUALITY_IDS,
+                                                        cx,
+                                                        set_webp_quality,
+                                                    ))
+                                            })
+                                            .child({
+                                                let loss_on = self.webp_lossless;
+                                                div()
+                                                    .id("webp_lossless")
+                                                    .flex_shrink_0()
+                                                    .min_w(px(44.0))
+                                                    .py_1p5()
+                                                    .px_2()
+                                                    .rounded_md()
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .text_xs()
+                                                    .font_weight(if loss_on {
+                                                        gpui::FontWeight::SEMIBOLD
+                                                    } else {
+                                                        gpui::FontWeight::MEDIUM
+                                                    })
+                                                    .text_color(if loss_on {
+                                                        rgb(0xffffff)
+                                                    } else {
+                                                        rgb(0x6b7280)
+                                                    })
+                                                    .bg(if loss_on {
+                                                        rgb(0x6366f1)
+                                                    } else {
+                                                        rgb(0xf0f2f8)
+                                                    })
+                                                    .child("无损")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.webp_lossless = !this.webp_lossless;
+                                                        cx.notify();
+                                                    }))
+                                            }),
                                     ),
                                 ModeKey::Resize => div()
                                     .flex()
@@ -837,47 +995,67 @@ impl Render for ImageToolApp {
                                         div()
                                             .flex()
                                             .flex_wrap()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
                                             .gap_2()
-                                            .child(btn_primary("pick_files", "+ 选择图片", cx, |this, cx| {
-                                                this.pick_files(cx);
-                                            }))
-                                            .child(btn_primary("pick_folder", "选择文件夹", cx, |this, cx| {
-                                                this.pick_folder(cx);
-                                            }))
-                                            .child(action_button("pick_output", "输出目录", cx, |this, cx| {
-                                                this.pick_output_dir(cx);
-                                            }))
                                             .child(
                                                 div()
-                                                    .id("run_or_stop")
-                                                    .px_3()
-                                                    .py_1p5()
-                                                    .bg(if self.is_processing {
-                                                        rgb(0xef4444)
-                                                    } else {
-                                                        rgb(0x10b981)
-                                                    })
-                                                    .text_color(rgb(0xffffff))
-                                                    .rounded_md()
-                                                    .cursor_pointer()
-                                                    .text_sm()
-                                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                                    .child(if self.is_processing {
-                                                        "停止处理"
-                                                    } else {
-                                                        "开始处理"
-                                                    })
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        if this.is_processing {
-                                                            this.stop_processing(cx);
-                                                        } else {
-                                                            this.start_processing(cx);
-                                                        }
-                                                    })),
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .gap_2()
+                                                    .child(btn_primary("pick_files", "+ 选择图片", cx, |this, cx| {
+                                                        this.pick_files(cx);
+                                                    }))
+                                                    .child(btn_teal_solid("pick_folder", "选择文件夹", cx, |this, cx| {
+                                                        this.pick_folder(cx);
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .ml_4()
+                                                            .child(btn_slate_solid("pick_output", "输出目录", cx, |this, cx| {
+                                                                this.pick_output_dir(cx);
+                                                            })),
+                                                    ),
                                             )
-                                            .child(btn_danger_outline("clear_all", "清空", cx, |this, cx| {
-                                                this.clear_all(cx);
-                                            })),
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .gap_2()
+                                                    .items_center()
+                                                    .child(
+                                                        div()
+                                                            .id("run_or_stop")
+                                                            .px_3()
+                                                            .py_1p5()
+                                                            .bg(if self.is_processing {
+                                                                rgb(0xf59e0b)
+                                                            } else {
+                                                                rgb(0x10b981)
+                                                            })
+                                                            .text_color(rgb(0xffffff))
+                                                            .rounded_md()
+                                                            .cursor_pointer()
+                                                            .text_sm()
+                                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                                            .child(if self.is_processing {
+                                                                "停止处理"
+                                                            } else {
+                                                                "开始处理"
+                                                            })
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                if this.is_processing {
+                                                                    this.stop_processing(cx);
+                                                                } else {
+                                                                    this.start_processing(cx);
+                                                                }
+                                                            })),
+                                                    )
+                                                    .child(btn_danger_solid("clear_all", "清空", cx, |this, cx| {
+                                                        this.clear_all(cx);
+                                                    })),
+                                            ),
                                     )
                                     .child(
                                         div()
@@ -959,13 +1137,49 @@ impl Render for ImageToolApp {
                                                                         .flex_col()
                                                                         .gap_0p5()
                                                                         .child(
-                                                                            div().text_sm().child(
-                                                                                format!(
-                                                                                    "{}. {}",
-                                                                                    idx + 1,
-                                                                                    short_name(path)
-                                                                                ),
-                                                                            ),
+                                                                            div().text_sm().child({
+                                                                                let line =
+                                                                                    if status
+                                                                                        == FileStatus::Success
+                                                                                    {
+                                                                                        if let Some(
+                                                                                            out,
+                                                                                        ) = self
+                                                                                            .file_output_paths
+                                                                                            .get(
+                                                                                                path,
+                                                                                            )
+                                                                                        {
+                                                                                            format!(
+                                                                                                "{}. {} → {}",
+                                                                                                idx + 1,
+                                                                                                short_name(
+                                                                                                    path,
+                                                                                                ),
+                                                                                                short_name(
+                                                                                                    out,
+                                                                                                ),
+                                                                                            )
+                                                                                        } else {
+                                                                                            format!(
+                                                                                                "{}. {}",
+                                                                                                idx + 1,
+                                                                                                short_name(
+                                                                                                    path,
+                                                                                                ),
+                                                                                            )
+                                                                                        }
+                                                                                    } else {
+                                                                                        format!(
+                                                                                            "{}. {}",
+                                                                                            idx + 1,
+                                                                                            short_name(
+                                                                                                path,
+                                                                                            ),
+                                                                                        )
+                                                                                    };
+                                                                                line
+                                                                            }),
                                                                         )
                                                                         .child({
                                                                             let orig = self
