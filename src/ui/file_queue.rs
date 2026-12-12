@@ -146,7 +146,7 @@ fn render_empty() -> impl IntoElement {
         .gap(px(14.))
         .child(
             div()
-                .size(px(56.))
+                .size(px(64.))
                 .rounded_full()
                 .bg(theme::accent().alpha(0.08))
                 .flex()
@@ -155,7 +155,7 @@ fn render_empty() -> impl IntoElement {
                 .child(
                     Icon::empty()
                         .path("icons/image-empty.svg")
-                        .size(px(26.))
+                        .size(px(34.))
                         .text_color(theme::accent().alpha(0.65)),
                 ),
         )
