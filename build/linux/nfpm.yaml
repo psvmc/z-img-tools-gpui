@@ -15,3 +15,5 @@ contents:
     dst: /usr/bin/z-img-tools-gpui
   - src: ./build/linux/z-img-tools-gpui.desktop
     dst: /usr/share/applications/z-img-tools-gpui.desktop
+  - src: ./icons/256x256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/z-img-tools-gpui.png

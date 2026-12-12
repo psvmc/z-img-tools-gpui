@@ -128,6 +128,7 @@ jobs:
             target/aarch64-apple-darwin/release/z-img-tools-gpui \
             target/x86_64-apple-darwin/release/z-img-tools-gpui
           sed "s/__VERSION__/${VERSION}/g" build/macos/Info.plist > "$APP/Contents/Info.plist"
+          cp icons/icon.icns "$APP/Contents/Resources/z-img-tools-gpui.icns"
           chmod +x "$APP/Contents/MacOS/z-img-tools-gpui"
           codesign --force --deep --sign - "$APP"
           ditto -c -k --keepParent "$APP" "dist/z-img-tools-gpui-macos-universal.zip"

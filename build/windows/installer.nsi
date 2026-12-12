@@ -39,6 +39,8 @@ VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "LegalCopyright" "© psvmc"
 
 !define MUI_ABORTWARNING
+!define MUI_ICON "..\..\icons\icon.ico"
+!define MUI_UNICON "..\..\icons\icon.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE_NAME}"
 !define MUI_FINISHPAGE_RUN_TEXT "$(FINISH_RUN_TEXT)"
 !define MUI_FINISHPAGE_RUN_CHECKED
