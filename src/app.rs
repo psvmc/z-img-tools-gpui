@@ -1,13 +1,22 @@
 use crate::backend::{
-    cancel_set, process_batch, scan_dir_images, BatchRequest, CompressMode, ProgressEvent,
+    cancel_set, generate_icons, process_batch, scan_dir_images, BatchRequest, CompressMode,
+    FileProcessResult, IconGenRequest, IconGenResult, IconGenTarget, ProgressEvent,
 };
-use futures::{channel::mpsc, stream::StreamExt};
-use gpui::{prelude::*, Context, Entity, Window};
-use crate::ui::number_input::{NumericField, ResizeParent};
 use crate::utils::snap_quality_60_100;
+use futures::{channel::mpsc, stream::StreamExt};
+use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Timer, Window};
+use gpui_component::{
+    dropdown::{DropdownEvent, DropdownState},
+    input::{InputEvent, InputState},
+    slider::{SliderEvent, SliderState},
+    IndexPath,
+};
+use regex::Regex;
 use rfd::FileDialog;
 use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModeKey {
@@ -15,6 +24,49 @@ pub(crate) enum ModeKey {
     Jpeg,
     Webp,
     Resize,
+    IconGen,
+}
+
+impl ModeKey {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            ModeKey::Png => "png",
+            ModeKey::Jpeg => "jpeg",
+            ModeKey::Webp => "webp",
+            ModeKey::Resize => "resize",
+            ModeKey::IconGen => "icon-gen",
+        }
+    }
+
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            ModeKey::Png => "PNG 无损压缩",
+            ModeKey::Jpeg => "JPG 压缩",
+            ModeKey::Webp => "转为 WebP",
+            ModeKey::Resize => "等比缩放",
+            ModeKey::IconGen => "图标生成",
+        }
+    }
+
+    pub(crate) fn desc(self) -> &'static str {
+        match self {
+            ModeKey::Png => "oxipng 优化，画质不变",
+            ModeKey::Jpeg => "可调质量，仅 jpg/jpeg",
+            ModeKey::Webp => "多格式解码输出 WebP",
+            ModeKey::Resize => "只缩小不放大",
+            ModeKey::IconGen => "从 PNG 生成多尺寸图标",
+        }
+    }
+
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            ModeKey::Png => "icons/bolt.svg",
+            ModeKey::Jpeg => "icons/image.svg",
+            ModeKey::Webp => "icons/webp.svg",
+            ModeKey::Resize => "icons/resize.svg",
+            ModeKey::IconGen => "icons/icon-gen.svg",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,25 +88,25 @@ impl FileStatus {
     }
 }
 
-impl ResizeParent for ImageToolApp {
-    fn set_resize_width(&mut self, v: u32) {
-        self.resize_width = v;
-    }
-
-    fn set_resize_height(&mut self, v: u32) {
-        self.resize_height = v;
-    }
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FileInfo {
+    pub(crate) source_size: Option<u64>,
+    pub(crate) target_size: Option<u64>,
+    pub(crate) target_name: Option<String>,
 }
 
-impl ModeKey {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            ModeKey::Png => "png",
-            ModeKey::Jpeg => "jpeg",
-            ModeKey::Webp => "webp",
-            ModeKey::Resize => "resize",
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToastKind {
+    Default,
+    Success,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ToastState {
+    pub(crate) message: String,
+    pub(crate) kind: ToastKind,
 }
 
 pub(crate) struct ImageToolApp {
@@ -63,6 +115,7 @@ pub(crate) struct ImageToolApp {
     pub(crate) output_dir: Option<String>,
     pub(crate) status_text: String,
     pub(crate) is_processing: bool,
+    pub(crate) is_stopping: bool,
     pub(crate) rename: bool,
     pub(crate) png_level: u8,
     pub(crate) jpeg_quality: u8,
@@ -70,50 +123,252 @@ pub(crate) struct ImageToolApp {
     pub(crate) webp_lossless: bool,
     pub(crate) resize_width: u32,
     pub(crate) resize_height: u32,
-    pub(crate) resize_w_input: Entity<NumericField<ImageToolApp>>,
-    pub(crate) resize_h_input: Entity<NumericField<ImageToolApp>>,
+    pub(crate) resize_w_input: Entity<InputState>,
+    pub(crate) resize_h_input: Entity<InputState>,
+    pub(crate) png_slider: Entity<SliderState>,
+    pub(crate) jpeg_slider: Entity<SliderState>,
+    pub(crate) webp_slider: Entity<SliderState>,
     pub(crate) completed: usize,
     pub(crate) total: usize,
-    pub(crate) last_processed: Option<String>,
     pub(crate) file_status: HashMap<String, FileStatus>,
-    pub(crate) file_original_bytes: HashMap<String, Option<u64>>,
-    pub(crate) file_output_bytes: HashMap<String, u64>,
-    pub(crate) file_output_paths: HashMap<String, String>,
+    pub(crate) file_info: HashMap<String, FileInfo>,
+    pub(crate) results: Vec<FileProcessResult>,
+
+    pub(crate) icon_source: Option<String>,
+    pub(crate) icon_source_size: Option<u64>,
+    pub(crate) icon_output_dir: Option<String>,
+    pub(crate) icon_target: IconGenTarget,
+    pub(crate) icon_target_dropdown: Entity<DropdownState<Vec<SharedString>>>,
+    pub(crate) icon_results: Vec<IconGenResult>,
+    pub(crate) is_generating: bool,
+
+    pub(crate) show_confirm: bool,
+    pub(crate) confirm_message: String,
+    pub(crate) show_settings: bool,
+    pub(crate) toast: Option<ToastState>,
+    toast_seq: u64,
+
+    _subscriptions: Vec<Subscription>,
 }
 
 impl ImageToolApp {
-    pub(crate) fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let parent = cx.entity();
-        let resize_w_input = cx.new(|cx| NumericField::new(parent.clone(), true, "1920", cx));
-        let resize_h_input = cx.new(|cx| NumericField::new(parent.clone(), false, "0", cx));
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let digits = Regex::new(r"^\d{0,6}$").unwrap();
+        let resize_w_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("1920")
+                .pattern(digits.clone())
+        });
+        let resize_h_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0")
+                .pattern(digits.clone())
+        });
+
+        let png_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(5.0)
+                .step(1.0)
+                .default_value(2.0)
+        });
+        let jpeg_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(40.0)
+                .step(5.0)
+                .default_value(30.0)
+        });
+        let webp_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.0)
+                .max(40.0)
+                .step(5.0)
+                .default_value(30.0)
+        });
+
+        let target_items: Vec<SharedString> = IconGenTarget::ALL
+            .iter()
+            .map(|target| SharedString::from(target.label()))
+            .collect();
+        let icon_target_dropdown = cx.new(|cx| {
+            DropdownState::new(target_items, Some(IndexPath::new(0)), window, cx)
+        });
+
+        let mut subscriptions = Vec::new();
+
+        subscriptions.push(cx.subscribe(&resize_w_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.resize_width = this.resize_w_input.read(cx).value().trim().parse().unwrap_or(0);
+                cx.notify();
+            }
+        }));
+        subscriptions.push(cx.subscribe(&resize_h_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.resize_height =
+                    this.resize_h_input.read(cx).value().trim().parse().unwrap_or(0);
+                cx.notify();
+            }
+        }));
+
+        subscriptions.push(cx.subscribe(&png_slider, |this, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event;
+            this.png_level = (value.end().round() as i32 + 1).clamp(1, 6) as u8;
+            cx.notify();
+        }));
+        subscriptions.push(cx.subscribe(&jpeg_slider, |this, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event;
+            this.jpeg_quality =
+                snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+            cx.notify();
+        }));
+        subscriptions.push(cx.subscribe(&webp_slider, |this, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event;
+            this.webp_quality =
+                snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+            cx.notify();
+        }));
+
+        subscriptions.push(cx.subscribe(
+            &icon_target_dropdown,
+            |this, _, event: &DropdownEvent<Vec<SharedString>>, cx| {
+                if let DropdownEvent::Confirm(Some(value)) = event {
+                    this.icon_target = IconGenTarget::from_label(value.as_ref());
+                    cx.notify();
+                }
+            },
+        ));
+
         Self {
             mode: ModeKey::Png,
             paths: Vec::new(),
             output_dir: None,
             status_text: "就绪".to_string(),
             is_processing: false,
+            is_stopping: false,
             rename: false,
             png_level: 3,
-            jpeg_quality: snap_quality_60_100(90),
-            webp_quality: snap_quality_60_100(90),
+            jpeg_quality: 90,
+            webp_quality: 90,
             webp_lossless: false,
             resize_width: 1920,
             resize_height: 0,
             resize_w_input,
             resize_h_input,
+            png_slider,
+            jpeg_slider,
+            webp_slider,
             completed: 0,
             total: 0,
-            last_processed: None,
             file_status: HashMap::new(),
-            file_original_bytes: HashMap::new(),
-            file_output_bytes: HashMap::new(),
-            file_output_paths: HashMap::new(),
+            file_info: HashMap::new(),
+            results: Vec::new(),
+            icon_source: None,
+            icon_source_size: None,
+            icon_output_dir: None,
+            icon_target: IconGenTarget::Web,
+            icon_target_dropdown,
+            icon_results: Vec::new(),
+            is_generating: false,
+            show_confirm: false,
+            confirm_message: String::new(),
+            show_settings: false,
+            toast: None,
+            toast_seq: 0,
+            _subscriptions: subscriptions,
         }
     }
 
-    fn record_original_size(&mut self, path: &str) {
-        let len = fs::metadata(path).ok().map(|m| m.len());
-        self.file_original_bytes.insert(path.to_string(), len);
+    pub(crate) fn version() -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
+    fn ensure_file_info(&mut self, path: &str) {
+        self.file_info.entry(path.to_string()).or_insert_with(|| FileInfo {
+            source_size: fs::metadata(path).ok().map(|meta| meta.len()),
+            ..Default::default()
+        });
+        self.file_status
+            .entry(path.to_string())
+            .or_insert(FileStatus::Pending);
+    }
+
+    pub(crate) fn add_paths(&mut self, new_paths: Vec<String>, cx: &mut Context<Self>) {
+        let mut expanded = Vec::new();
+        for path in new_paths {
+            if Path::new(&path).is_dir() {
+                expanded.extend(scan_dir_images(&path, self.mode.as_str()));
+            } else {
+                expanded.push(path);
+            }
+        }
+
+        let mut added = 0;
+        for path in expanded {
+            if !self.paths.contains(&path) {
+                self.paths.push(path.clone());
+                self.ensure_file_info(&path);
+                added += 1;
+            }
+        }
+
+        if added > 0 {
+            self.status_text = format!("已添加 {} 个文件", self.paths.len());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn pick_files(&mut self, cx: &mut Context<Self>) {
+        if let Some(selected) = FileDialog::new()
+            .add_filter(
+                "图片",
+                &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"],
+            )
+            .pick_files()
+        {
+            let paths = selected
+                .into_iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect();
+            self.add_paths(paths, cx);
+        }
+    }
+
+    pub(crate) fn pick_folder(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = FileDialog::new().pick_folder() {
+            let dir = dir.to_string_lossy().into_owned();
+            self.status_text = "正在扫描文件夹…".to_string();
+            cx.notify();
+            let files = scan_dir_images(&dir, self.mode.as_str());
+            if files.is_empty() {
+                self.status_text = "该文件夹下没有找到符合当前模式的图片。".to_string();
+                cx.notify();
+            } else {
+                let count = files.len();
+                self.add_paths(files, cx);
+                self.status_text = format!("已添加 {count} 个文件");
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn pick_output_dir(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = FileDialog::new().pick_folder() {
+            self.output_dir = Some(dir.to_string_lossy().into_owned());
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
+        self.paths.clear();
+        self.output_dir = None;
+        self.file_status.clear();
+        self.file_info.clear();
+        self.results.clear();
+        self.completed = 0;
+        self.total = 0;
+        self.status_text = "就绪".to_string();
+        cx.notify();
     }
 
     fn build_mode(&self) -> CompressMode {
@@ -132,87 +387,59 @@ impl ImageToolApp {
                 width: self.resize_width,
                 height: self.resize_height,
             },
+            ModeKey::IconGen => CompressMode::Resize {
+                width: 0,
+                height: 0,
+            },
         }
     }
 
-    pub(crate) fn pick_files(&mut self, cx: &mut Context<Self>) {
-        if let Some(selected) = FileDialog::new()
-            .add_filter(
-                "图片",
-                &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"],
-            )
-            .pick_files()
-        {
-            for path in selected {
-                let p = path.to_string_lossy().into_owned();
-                if !self.paths.contains(&p) {
-                    self.record_original_size(&p);
-                    self.paths.push(p);
-                }
-            }
-            self.status_text = format!("已添加 {} 个文件", self.paths.len());
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn pick_folder(&mut self, cx: &mut Context<Self>) {
-        if let Some(dir) = FileDialog::new().pick_folder() {
-            let dir_str = dir.to_string_lossy().into_owned();
-            let files = scan_dir_images(&dir_str, self.mode.as_str());
-            if files.is_empty() {
-                self.status_text = "该文件夹下没有符合当前模式的图片".to_string();
-            } else {
-                for p in files {
-                    if !self.paths.contains(&p) {
-                        self.record_original_size(&p);
-                        self.paths.push(p);
-                    }
-                }
-                self.status_text = format!("已添加 {} 个文件", self.paths.len());
-            }
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn pick_output_dir(&mut self, cx: &mut Context<Self>) {
-        if let Some(dir) = FileDialog::new().pick_folder() {
-            self.output_dir = Some(dir.to_string_lossy().into_owned());
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
-        self.paths.clear();
-        self.output_dir = None;
-        self.file_status.clear();
-        self.file_original_bytes.clear();
-        self.file_output_bytes.clear();
-        self.file_output_paths.clear();
-        self.completed = 0;
-        self.total = 0;
-        self.last_processed = None;
-        self.status_text = "就绪".to_string();
-        cx.notify();
-    }
-
-    pub(crate) fn start_processing(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn request_start(&mut self, cx: &mut Context<Self>) {
         if self.paths.is_empty() {
-            self.status_text = "请先选择图片".to_string();
+            self.show_toast("请先选择至少一张图片", ToastKind::Warning, cx);
+            return;
+        }
+
+        if self.output_dir.is_none() {
+            self.confirm_message =
+                "未选择输出目录，处理后的图片将保存在源文件所在目录。是否继续？".to_string();
+            self.show_confirm = true;
             cx.notify();
             return;
         }
 
+        self.start_processing(cx);
+    }
+
+    pub(crate) fn confirm_start(&mut self, cx: &mut Context<Self>) {
+        self.show_confirm = false;
+        self.start_processing(cx);
+    }
+
+    pub(crate) fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
+        self.show_confirm = false;
+        cx.notify();
+    }
+
+    fn start_processing(&mut self, cx: &mut Context<Self>) {
+        if self.paths.is_empty() {
+            self.show_toast("请先选择至少一张图片", ToastKind::Warning, cx);
+            return;
+        }
+
         self.is_processing = true;
+        self.is_stopping = false;
         self.completed = 0;
         self.total = self.paths.len();
-        self.last_processed = None;
+        self.results.clear();
         self.file_status.clear();
-        for p in &self.paths {
-            self.file_status.insert(p.clone(), FileStatus::Pending);
+        for path in &self.paths {
+            self.file_status.insert(path.clone(), FileStatus::Pending);
+            let info = self.file_info.entry(path.clone()).or_default();
+            info.target_size = None;
+            info.target_name = None;
         }
-        self.status_text = format!("处理中... 0 / {}", self.paths.len());
-        self.file_output_bytes.clear();
-        self.file_output_paths.clear();
+        self.status_text = format!("处理中… 0 / {}", self.paths.len());
         cx.notify();
 
         let request = BatchRequest {
@@ -238,19 +465,18 @@ impl ImageToolApp {
                             let done = event.index + 1;
                             app.completed = done;
                             app.total = event.total;
-                            app.last_processed = Some(event.path.clone());
-                            if let Some(ob) = result.original_bytes {
-                                app.file_original_bytes
-                                    .insert(event.path.clone(), Some(ob));
+                            app.status_text = format!("处理中… {} / {}", done, event.total);
+
+                            let info = app.file_info.entry(event.path.clone()).or_default();
+                            if let Some(original) = result.original_bytes {
+                                info.source_size = Some(original);
                             }
                             if result.success {
-                                if let Some(nb) = result.output_bytes {
-                                    app.file_output_bytes.insert(event.path.clone(), nb);
-                                }
-                                if let Some(out_path) = result.output_path {
-                                    app.file_output_paths
-                                        .insert(event.path.clone(), out_path);
-                                }
+                                info.target_size = result.output_bytes;
+                                info.target_name = result
+                                    .output_path
+                                    .as_deref()
+                                    .map(crate::utils::short_name);
                             }
                             app.file_status.insert(
                                 event.path.clone(),
@@ -260,8 +486,6 @@ impl ImageToolApp {
                                     FileStatus::Error
                                 },
                             );
-                            app.status_text =
-                                format!("处理中... {} / {}", done, event.total);
                         } else {
                             app.file_status
                                 .insert(event.path.clone(), FileStatus::Processing);
@@ -272,17 +496,26 @@ impl ImageToolApp {
             }
 
             let results = join_handle.join().expect("process_batch thread panicked");
-            let success_count = results.iter().filter(|r| r.success).count();
+            let success_count = results.iter().filter(|result| result.success).count();
             let done_count = results.len();
 
             if let Some(entity) = weak.upgrade() {
                 let _ = async_cx.update_entity(&entity, |app, cx| {
                     app.is_processing = false;
+                    app.is_stopping = false;
+                    app.results = results;
                     app.status_text = if done_count < total_files {
                         format!("已停止：已完成 {} / {}", success_count, total_files)
                     } else {
                         format!("完成：{} / {} 成功", success_count, total_files)
                     };
+                    if done_count > 0 {
+                        app.show_toast(
+                            format!("处理完成：{} / {} 成功", success_count, done_count),
+                            ToastKind::Success,
+                            cx,
+                        );
+                    }
                     cx.notify();
                 });
             }
@@ -291,8 +524,131 @@ impl ImageToolApp {
     }
 
     pub(crate) fn stop_processing(&mut self, cx: &mut Context<Self>) {
+        self.is_stopping = true;
         cancel_set();
-        self.status_text = "正在停止...".to_string();
+        self.status_text = "正在停止…".to_string();
         cx.notify();
+    }
+
+    pub(crate) fn pick_icon_source(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = FileDialog::new().add_filter("PNG Image", &["png"]).pick_file() {
+            let path = path.to_string_lossy().into_owned();
+            self.icon_source_size = fs::metadata(&path).ok().map(|meta| meta.len());
+            self.icon_source = Some(path);
+            self.icon_results.clear();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn pick_icon_output_dir(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = FileDialog::new().pick_folder() {
+            self.icon_output_dir = Some(dir.to_string_lossy().into_owned());
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn start_icon_gen(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = self.icon_source.clone() else {
+            self.show_toast("请先选择源图片", ToastKind::Warning, cx);
+            return;
+        };
+        let Some(output) = self.icon_output_dir.clone() else {
+            self.show_toast("请先选择输出目录", ToastKind::Warning, cx);
+            return;
+        };
+
+        self.is_generating = true;
+        self.icon_results.clear();
+        cx.notify();
+
+        let request = IconGenRequest {
+            input_path: source,
+            output_dir: output,
+            target: self.icon_target,
+        };
+
+        cx.spawn(async move |weak, async_cx| {
+            let (tx, mut rx) = mpsc::unbounded::<Vec<IconGenResult>>();
+            std::thread::spawn(move || {
+                let results = match generate_icons(
+                    Path::new(&request.input_path),
+                    Path::new(&request.output_dir),
+                    request.target,
+                ) {
+                    Ok(items) => items
+                        .into_iter()
+                        .map(|(filename, file_size)| IconGenResult {
+                            filename,
+                            success: true,
+                            message: None,
+                            file_size: Some(file_size),
+                        })
+                        .collect(),
+                    Err(error) => vec![IconGenResult {
+                        filename: String::new(),
+                        success: false,
+                        message: Some(error.to_string()),
+                        file_size: None,
+                    }],
+                };
+                let _ = tx.unbounded_send(results);
+            });
+
+            if let Some(results) = rx.next().await {
+                if let Some(entity) = weak.upgrade() {
+                    let _ = async_cx.update_entity(&entity, |app, cx| {
+                        let success_count = results.iter().filter(|result| result.success).count();
+                        let total = results.len();
+                        app.icon_results = results;
+                        app.is_generating = false;
+                        if success_count == total {
+                            app.show_toast(
+                                format!("成功生成 {success_count} 个图标"),
+                                ToastKind::Success,
+                                cx,
+                            );
+                        } else if success_count == 0 {
+                            app.show_toast("图标生成失败", ToastKind::Error, cx);
+                        } else {
+                            app.show_toast(
+                                format!("生成完成：{success_count}/{total} 成功"),
+                                ToastKind::Warning,
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn show_toast(
+        &mut self,
+        message: impl Into<String>,
+        kind: ToastKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast_seq = self.toast_seq.wrapping_add(1);
+        let seq = self.toast_seq;
+        self.toast = Some(ToastState {
+            message: message.into(),
+            kind,
+        });
+        cx.notify();
+
+        cx.spawn(async move |weak, async_cx| {
+            Timer::after(Duration::from_millis(2500)).await;
+            if let Some(entity) = weak.upgrade() {
+                let _ = async_cx.update_entity(&entity, |app, cx| {
+                    if app.toast_seq == seq {
+                        app.toast = None;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 }

@@ -1,247 +1,357 @@
-use crate::app::{FileStatus, ImageToolApp};
-use crate::ui::buttons::{btn_danger_solid, btn_primary, btn_slate_solid, btn_teal_solid};
+use crate::app::{FileInfo, FileStatus, ImageToolApp, ModeKey};
+use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{div, prelude::*, px, rgb, Context};
+use gpui::{
+    div, prelude::*, px, Context, ExternalPaths, FontWeight, IntoElement,
+};
+use gpui_component::{
+    button::{Button, ButtonVariants as _},
+    Disableable, Icon,
+};
 
-pub(crate) fn render_file_queue(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+fn dir_label(app: &ImageToolApp) -> String {
+    match &app.output_dir {
+        Some(dir) => format!("输出目录：{dir}"),
+        None => "未指定输出目录时，结果保存在源文件同目录".to_string(),
+    }
+}
+
+fn format_opt(value: Option<u64>) -> String {
+    value.map(format_bytes_u64).unwrap_or_else(|| "—".to_string())
+}
+
+fn status_colors(status: FileStatus) -> (gpui::Hsla, gpui::Hsla) {
+    match status {
+        FileStatus::Pending => (theme::input_bg(), theme::text_muted()),
+        FileStatus::Processing => (theme::accent().alpha(0.1), theme::accent()),
+        FileStatus::Success => (theme::success_soft(), theme::success()),
+        FileStatus::Error => (theme::danger_soft(), theme::danger()),
+    }
+}
+
+fn action_divider() -> impl IntoElement {
+    div().w(px(1.)).h(px(24.)).bg(theme::border())
+}
+
+fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    let title = app.mode.title();
+    let hint = dir_label(app);
+    let is_processing = app.is_processing;
+    let is_stopping = app.is_stopping;
+
     div()
-        .flex_1()
-        .bg(rgb(0xf0f2f8))
         .flex()
         .flex_col()
-        .gap_3()
+        .gap(px(10.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary())
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::text_muted())
+                        .child(hint),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    Button::new("pick_files").border(theme::hairline())
+                        .primary()
+                        .icon(Icon::empty().path("icons/plus.svg"))
+                        .label("选择图片")
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_files(cx))),
+                )
+                .child(
+                    Button::new("pick_folder").border(theme::hairline())
+                        .info()
+                        .icon(Icon::empty().path("icons/folder-plus.svg"))
+                        .label("选择文件夹")
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+                )
+                .child(action_divider())
+                .child(
+                    Button::new("pick_output").border(theme::hairline())
+                        .ghost()
+                        .text_color(theme::success())
+                        .icon(Icon::empty().path("icons/folder.svg"))
+                        .label("输出目录")
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_output_dir(cx))),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("run_or_stop").border(theme::hairline())
+                        .when(is_processing, |this| this.danger())
+                        .when(!is_processing, |this| this.success())
+                        .disabled(is_stopping)
+                        .icon(Icon::empty().path(if is_processing {
+                            "icons/stop-square.svg"
+                        } else {
+                            "icons/bolt.svg"
+                        }))
+                        .label(if is_stopping {
+                            "正在停止…"
+                        } else if is_processing {
+                            "停止处理"
+                        } else {
+                            "开始处理"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.is_processing {
+                                this.stop_processing(cx);
+                            } else {
+                                this.request_start(cx);
+                            }
+                        })),
+                )
+                .child(
+                    Button::new("clear_all").border(theme::hairline())
+                        .danger()
+                        .outline()
+                        .icon(Icon::empty().path("icons/trash.svg"))
+                        .label("清空")
+                        .on_click(cx.listener(|this, _, _, cx| this.clear_all(cx))),
+                ),
+        )
+}
+
+fn render_empty() -> impl IntoElement {
+    div()
+        .w_full()
+        .min_h(px(280.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(12.))
+        .child(
+            Icon::empty()
+                .path("icons/image-empty.svg")
+                .size(px(32.))
+                .text_color(theme::text_muted().alpha(0.5)),
+        )
+        .child(
+            div()
+                .text_size(px(13.))
+                .text_color(theme::text_muted())
+                .child("点击“选择图片”或拖拽文件到此处"),
+        )
+}
+
+fn render_file_row(
+    index: usize,
+    path: &str,
+    status: FileStatus,
+    info: Option<&FileInfo>,
+) -> impl IntoElement {
+    let (badge_bg, badge_fg) = status_colors(status);
+    let source_size = format_opt(info.and_then(|info| info.source_size));
+    let target_size = info.and_then(|info| info.target_size);
+    let target_name = if status == FileStatus::Success {
+        info.and_then(|info| info.target_name.clone())
+    } else {
+        None
+    };
+
+    div()
+        .id(("file_row", index))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .p(px(12.))
+        .rounded(px(10.))
+        .border(theme::hairline())
+        .border_color(theme::border().alpha(0.75))
+        .bg(theme::card())
+        .hover(|style| {
+            style
+                .bg(theme::card_hover())
+                .border_color(theme::accent().alpha(0.35))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(14.))
+                                .text_color(theme::text_secondary())
+                                .child(short_name(path)),
+                        )
+                        .when_some(target_name, |this, name| {
+                            this.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::success())
+                                    .child("→"),
+                            )
+                            .child(
+                                div()
+                                    .max_w(px(200.))
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .text_color(theme::success())
+                                    .child(name),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .text_color(theme::text_muted())
+                        .child(source_size)
+                        .when_some(target_size, |this, target| {
+                            this.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::success())
+                                    .child("→"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::success())
+                                    .child(format_bytes_u64(target)),
+                            )
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .px(px(8.))
+                .py(px(2.))
+                .rounded_full()
+                .bg(badge_bg)
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(badge_fg)
+                .child(status.label()),
+        )
+}
+
+pub(crate) fn render_main(
+    app: &mut ImageToolApp,
+    cx: &mut Context<ImageToolApp>,
+) -> impl IntoElement {
+    if app.mode == ModeKey::IconGen {
+        return crate::ui::icon_gen::render_icon_gen(app, cx).into_any_element();
+    }
+
+    let is_empty = app.paths.is_empty();
+    let rows: Vec<_> = app
+        .paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let status = app
+                .file_status
+                .get(path)
+                .copied()
+                .unwrap_or(FileStatus::Pending);
+            let info = app.file_info.get(path);
+            render_file_row(index, path, status, info).into_any_element()
+        })
+        .collect();
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .bg(theme::main_bg())
         .child(
             div()
                 .flex_1()
                 .min_h_0()
-                .bg(rgb(0xffffff))
-                .rounded_md()
-                .p_3()
                 .flex()
                 .flex_col()
-                .gap_2()
+                .gap(px(12.))
+                .p(px(16.))
+                .child(render_header(app, cx))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("文件队列"),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .child(btn_primary("pick_files", "+ 选择图片", cx, |this, cx| {
-                                    this.pick_files(cx);
-                                }))
-                                .child(btn_teal_solid("pick_folder", "选择文件夹", cx, |this, cx| {
-                                    this.pick_folder(cx);
-                                }))
-                                .child(
-                                    div()
-                                        .ml_4()
-                                        .child(btn_slate_solid("pick_output", "输出目录", cx, |this, cx| {
-                                            this.pick_output_dir(cx);
-                                        })),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .id("run_or_stop")
-                                        .px_3()
-                                        .py_1p5()
-                                        .bg(if app.is_processing {
-                                            rgb(0xf59e0b)
-                                        } else {
-                                            rgb(0x10b981)
-                                        })
-                                        .text_color(rgb(0xffffff))
-                                        .rounded_md()
-                                        .cursor_pointer()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child(if app.is_processing {
-                                            "停止处理"
-                                        } else {
-                                            "开始处理"
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if this.is_processing {
-                                                this.stop_processing(cx);
-                                            } else {
-                                                this.start_processing(cx);
-                                            }
-                                        })),
-                                )
-                                .child(btn_danger_solid("clear_all", "清空", cx, |this, cx| {
-                                    this.clear_all(cx);
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0x8b90a5))
-                        .child(match &app.output_dir {
-                            Some(dir) => {
-                                format!("输出目录：{}", dir)
-                            }
-                            None => {
-                                "未指定输出目录时，结果保存在源文件同目录".to_string()
-                            }
-                        }),
-                )
-                .child(
-                    div()
-                        .id("file_list_scroll")
+                        .id("file_list")
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .bg(rgb(0xffffff))
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(0xdde1ee))
-                        .p_2()
-                        .child(if app.paths.is_empty() {
-                            div()
-                                .w_full()
-                                .min_h(px(120.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_sm()
-                                .text_color(rgb(0x8b90a5))
-                                .child("暂无文件")
+                        .p(px(10.))
+                        .rounded(px(10.))
+                        .border(theme::hairline())
+                        .border_color(theme::border())
+                        .bg(theme::main_bg())
+                        .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                            let dropped = paths
+                                .paths()
+                                .iter()
+                                .map(|path| path.to_string_lossy().into_owned())
+                                .collect();
+                            this.add_paths(dropped, cx);
+                        }))
+                        .child(if is_empty {
+                            render_empty().into_any_element()
                         } else {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap_1()
-                                .children(app.paths.iter().enumerate().map(|(idx, path)| {
-                                    let status = app
-                                        .file_status
-                                        .get(path)
-                                        .copied()
-                                        .unwrap_or(FileStatus::Pending);
-                                    let badge_bg = match status {
-                                        FileStatus::Pending => rgb(0xf4f6fc),
-                                        FileStatus::Processing => rgb(0xeef1fb),
-                                        FileStatus::Success => rgb(0xe7f7f3),
-                                        FileStatus::Error => rgb(0xfbecea),
-                                    };
-                                    let badge_fg = match status {
-                                        FileStatus::Pending => rgb(0x8b90a5),
-                                        FileStatus::Processing => rgb(0x6366f1),
-                                        FileStatus::Success => rgb(0x10b981),
-                                        FileStatus::Error => rgb(0xef4444),
-                                    };
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .bg(rgb(0xf9faff))
-                                        .rounded_sm()
-                                        .px_2()
-                                        .py_1()
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .flex()
-                                                .flex_col()
-                                                .gap_0p5()
-                                                .child(
-                                                    div().text_sm().child({
-                                                        let line = if status == FileStatus::Success {
-                                                            if let Some(out) =
-                                                                app.file_output_paths.get(path)
-                                                            {
-                                                                format!(
-                                                                    "{}. {} → {}",
-                                                                    idx + 1,
-                                                                    short_name(path),
-                                                                    short_name(out),
-                                                                )
-                                                            } else {
-                                                                format!(
-                                                                    "{}. {}",
-                                                                    idx + 1,
-                                                                    short_name(path),
-                                                                )
-                                                            }
-                                                        } else {
-                                                            format!(
-                                                                "{}. {}",
-                                                                idx + 1,
-                                                                short_name(path),
-                                                            )
-                                                        };
-                                                        line
-                                                    }),
-                                                )
-                                                .child({
-                                                    let orig = app
-                                                        .file_original_bytes
-                                                        .get(path)
-                                                        .copied()
-                                                        .flatten();
-                                                    let out = app.file_output_bytes.get(path).copied();
-                                                    let size_text = match (status, orig, out) {
-                                                        (
-                                                            FileStatus::Success,
-                                                            Some(o),
-                                                            Some(ot),
-                                                        ) => format!(
-                                                            "{} → {}",
-                                                            format_bytes_u64(o),
-                                                            format_bytes_u64(ot)
-                                                        ),
-                                                        (FileStatus::Success, Some(o), None) => {
-                                                            format_bytes_u64(o)
-                                                        }
-                                                        (_, Some(o), _) => format_bytes_u64(o),
-                                                        _ => "-".to_string(),
-                                                    };
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(rgb(0x8b90a5))
-                                                        .child(size_text)
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_xs()
-                                                .bg(badge_bg)
-                                                .text_color(badge_fg)
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_full()
-                                                .child(status.label()),
-                                        )
-                                }))
+                                .gap(px(10.))
+                                .w_full()
+                                .children(rows)
+                                .into_any_element()
                         }),
                 ),
         )
+        .child(
+            div()
+                .flex_shrink_0()
+                .h(px(32.))
+                .px(px(16.))
+                .py(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .bg(theme::card())
+                .border_t(theme::hairline())
+                .border_color(theme::border())
+                .text_size(px(12.))
+                .text_color(theme::text_muted())
+                .child(div().child(app.status_text.clone()))
+                .child(div().opacity(0.3).child("|"))
+                .child(div().flex_1())
+                .child(format!("{} 个文件", app.paths.len())),
+        )
+        .into_any_element()
 }

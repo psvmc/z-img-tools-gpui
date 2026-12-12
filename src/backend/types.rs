@@ -26,6 +26,8 @@ pub enum ImageOpError {
     Oxipng(String),
     #[error("不支持的文件类型: {0}")]
     Unsupported(String),
+    #[error("ICO 生成失败: {0}")]
+    Ico(String),
 }
 
 #[allow(dead_code)]
@@ -75,4 +77,67 @@ pub fn dest_path(input: &Path, out_dir: Option<&Path>, new_ext: &str, tag: &str)
         Some(dir) => dir.join(filename),
         None => input.with_file_name(filename),
     }
+}
+
+/// 图标生成目标平台。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconGenTarget {
+    Web,
+    Tauri,
+    Android,
+    Flutter,
+    Electron,
+    Wails,
+    ChromePlugin,
+}
+
+impl IconGenTarget {
+    pub const ALL: [IconGenTarget; 7] = [
+        Self::Web,
+        Self::Android,
+        Self::Tauri,
+        Self::Wails,
+        Self::Electron,
+        Self::Flutter,
+        Self::ChromePlugin,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Web => "Web",
+            Self::Android => "Android",
+            Self::Tauri => "Tauri",
+            Self::Wails => "Wails",
+            Self::Electron => "Electron",
+            Self::Flutter => "Flutter",
+            Self::ChromePlugin => "ChromePlugin",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Self {
+        match label {
+            "Android" => Self::Android,
+            "Tauri" => Self::Tauri,
+            "Wails" => Self::Wails,
+            "Electron" => Self::Electron,
+            "Flutter" => Self::Flutter,
+            "ChromePlugin" => Self::ChromePlugin,
+            _ => Self::Web,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct IconGenRequest {
+    pub input_path: String,
+    pub output_dir: String,
+    pub target: IconGenTarget,
+}
+
+#[derive(Debug, Clone)]
+pub struct IconGenResult {
+    pub filename: String,
+    pub success: bool,
+    pub message: Option<String>,
+    pub file_size: Option<u64>,
 }
