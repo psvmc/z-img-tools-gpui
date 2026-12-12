@@ -10,9 +10,42 @@ use gpui_component::{
 };
 use std::sync::Arc;
 
+fn compact_path(path: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    if chars.len() <= max_chars {
+        return path.to_string();
+    }
+    let head = max_chars / 3;
+    let tail = max_chars - head - 1;
+    let mut out: String = chars[..head].iter().collect();
+    out.push('…');
+    out.extend(&chars[chars.len() - tail..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compact_path;
+
+    #[test]
+    fn compact_path_keeps_short_paths_intact() {
+        assert_eq!(compact_path("D:\\out", 40), "D:\\out");
+    }
+
+    #[test]
+    fn compact_path_keeps_head_and_tail() {
+        let path = "D:\\Project\\z\\rust\\z-img-tools-gpui\\target\\debug\\deps\\very-long-directory-name-for-testing\\output\\final";
+        let short = compact_path(path, 40);
+        assert_eq!(short.chars().count(), 40);
+        assert!(short.starts_with("D:\\Project\\"));
+        assert!(short.ends_with("output\\final"));
+        assert!(short.contains('…'));
+    }
+}
+
 fn dir_label(app: &ImageToolApp) -> String {
     match &app.output_dir {
-        Some(dir) => format!("输出目录：{dir}"),
+        Some(dir) => format!("输出目录：{}", compact_path(dir, 40)),
         None => "未指定输出目录时，结果保存在源文件同目录".to_string(),
     }
 }
@@ -62,6 +95,9 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 )
                 .child(
                     div()
+                        .h(px(16.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(theme::text_muted())
@@ -87,7 +123,6 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                     Button::new("pick_folder")
                         .border(theme::hairline())
                         .cursor_pointer()
-                        .info()
                         .icon(Icon::empty().path("icons/folder-plus.svg"))
                         .label("选择文件夹")
                         .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
@@ -378,6 +413,11 @@ pub(crate) fn render_main(
                         .border(theme::hairline())
                         .border_color(theme::border().alpha(0.9))
                         .bg(theme::surface())
+                        .drag_over::<ExternalPaths>(|style, _, _, _| {
+                            style
+                                .border_color(theme::accent())
+                                .bg(theme::accent().alpha(0.06))
+                        })
                         .on_drop::<ExternalPaths>(cx.listener(
                             |this, paths: &ExternalPaths, _, cx| {
                                 let dropped = paths
