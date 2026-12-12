@@ -310,7 +310,7 @@ pub(crate) fn render_settings(
         )
         .child(
             div()
-                .w(px(360.))
+                .w(px(420.))
                 .rounded(px(16.))
                 .bg(theme::card())
                 .border(theme::hairline())
