@@ -12,6 +12,7 @@ pub const ICON_PATHS: &[&str] = &[
     "icons/check-circle.svg",
     "icons/check.svg",
     "icons/chevron-down.svg",
+    "icons/chevron-down-white.svg",
     "icons/circle-check.svg",
     "icons/circle-x.svg",
     "icons/close.svg",
@@ -38,6 +39,9 @@ fn icon_bytes(path: &str) -> Option<&'static [u8]> {
         "icons/check-circle.svg" => include_bytes!("../assets/icons/check-circle.svg"),
         "icons/check.svg" => include_bytes!("../assets/icons/check.svg"),
         "icons/chevron-down.svg" => include_bytes!("../assets/icons/chevron-down.svg"),
+        "icons/chevron-down-white.svg" => {
+            include_bytes!("../assets/icons/chevron-down-white.svg")
+        }
         "icons/circle-check.svg" => include_bytes!("../assets/icons/circle-check.svg"),
         "icons/circle-x.svg" => include_bytes!("../assets/icons/circle-x.svg"),
         "icons/close.svg" => include_bytes!("../assets/icons/close.svg"),
