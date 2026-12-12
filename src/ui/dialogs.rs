@@ -74,6 +74,7 @@ pub(crate) fn render_confirm(
                         .child(
                             Button::new("confirm_cancel")
                                 .border(theme::hairline())
+                                .cursor_pointer()
                                 .flex_1()
                                 .h(px(36.))
                                 .icon(Icon::empty().path("icons/x.svg"))
@@ -83,6 +84,7 @@ pub(crate) fn render_confirm(
                         .child(
                             Button::new("confirm_ok")
                                 .border(theme::hairline())
+                                .cursor_pointer()
                                 .primary()
                                 .flex_1()
                                 .h(px(36.))
@@ -168,6 +170,7 @@ fn render_update_available(info: &UpdateInfo, cx: &mut Context<ImageToolApp>) ->
                 .child(
                     Button::new("update_install")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .primary()
                         .flex_1()
                         .h(px(36.))
@@ -181,6 +184,7 @@ fn render_update_available(info: &UpdateInfo, cx: &mut Context<ImageToolApp>) ->
                 .child(
                     Button::new("update_later")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .ghost()
                         .flex_1()
                         .h(px(36.))
@@ -271,6 +275,7 @@ fn render_update_area(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) ->
                 .child(
                     Button::new("check_update")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .primary()
                         .w_full()
                         .h(px(36.))
@@ -338,6 +343,7 @@ pub(crate) fn render_settings(
                         .child(
                             Button::new("settings_close")
                                 .border(theme::hairline())
+                                .cursor_pointer()
                                 .ghost()
                                 .icon(Icon::empty().path("icons/x.svg"))
                                 .tooltip("关闭")

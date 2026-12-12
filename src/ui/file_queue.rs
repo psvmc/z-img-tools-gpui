@@ -73,6 +73,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .child(
                     Button::new("pick_files")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .primary()
                         .icon(Icon::empty().path("icons/plus.svg"))
                         .label("选择图片")
@@ -81,6 +82,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .child(
                     Button::new("pick_folder")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .info()
                         .icon(Icon::empty().path("icons/folder-plus.svg"))
                         .label("选择文件夹")
@@ -90,6 +92,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .child(
                     Button::new("pick_output")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .ghost()
                         .text_color(theme::success())
                         .icon(Icon::empty().path("icons/folder.svg"))
@@ -100,6 +103,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .child(
                     Button::new("run_or_stop")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .when(is_processing, |this| this.danger())
                         .when(!is_processing, |this| this.success())
                         .disabled(is_stopping)
@@ -126,6 +130,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .child(
                     Button::new("clear_all")
                         .border(theme::hairline())
+                        .cursor_pointer()
                         .danger()
                         .outline()
                         .icon(Icon::empty().path("icons/trash.svg"))

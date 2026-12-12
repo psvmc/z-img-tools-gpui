@@ -180,6 +180,7 @@ pub(crate) fn render_icon_gen(
                         .gap(px(8.))
                         .child(
                             Button::new("icon_source").border(theme::hairline())
+                                .cursor_pointer()
                                 .primary()
                                 .disabled(app.is_generating)
                                 .icon(Icon::empty().path("icons/plus.svg"))
@@ -188,6 +189,7 @@ pub(crate) fn render_icon_gen(
                         )
                         .child(
                             Button::new("icon_output").border(theme::hairline())
+                                .cursor_pointer()
                                 .ghost()
                                 .text_color(theme::success())
                                 .disabled(app.is_generating)
@@ -213,6 +215,7 @@ pub(crate) fn render_icon_gen(
                                 .child(
                                     div().w(px(160.)).child(
                                         Dropdown::new(&app.icon_target_dropdown).border(theme::hairline())
+                                            .cursor_pointer()
                                             .small()
                                             .disabled(app.is_generating),
                                     ),
@@ -221,6 +224,7 @@ pub(crate) fn render_icon_gen(
                         .child(div().flex_1())
                         .child(
                             Button::new("generate_icons").border(theme::hairline())
+                                .cursor_pointer()
                                 .success()
                                 .disabled(generate_disabled)
                                 .icon(Icon::empty().path("icons/bolt.svg"))

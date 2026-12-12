@@ -232,6 +232,7 @@ pub(crate) fn render_sidebar(
                                     )
                                     .child(
                                         Switch::new("rename")
+                                            .cursor_pointer()
                                             .checked(app.rename)
                                             .disabled(app.is_processing)
                                             .on_click(cx.listener(|this, checked, _, cx| {
@@ -282,6 +283,7 @@ pub(crate) fn render_sidebar(
                                 )
                                 .child(
                                     Switch::new("webp_lossless")
+                                        .cursor_pointer()
                                         .checked(app.webp_lossless)
                                         .disabled(app.is_processing)
                                         .on_click(cx.listener(|this, checked, _, cx| {
