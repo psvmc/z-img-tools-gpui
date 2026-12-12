@@ -138,7 +138,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
 fn render_empty() -> impl IntoElement {
     div()
         .w_full()
-        .min_h(px(280.))
+        .h_full()
         .flex()
         .flex_col()
         .items_center()
