@@ -3,6 +3,7 @@
 mod app;
 mod assets;
 mod backend;
+mod config;
 mod ui;
 mod update;
 mod utils;

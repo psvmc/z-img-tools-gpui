@@ -17,7 +17,7 @@ use rfd::FileDialog;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModeKey {
@@ -68,6 +68,17 @@ impl ModeKey {
             ModeKey::IconGen => "icons/icon-gen.svg",
         }
     }
+
+    /// 由配置文件中保存的标识恢复模式。
+    pub(crate) fn parse(value: &str) -> ModeKey {
+        match value {
+            "jpeg" => ModeKey::Jpeg,
+            "webp" => ModeKey::Webp,
+            "resize" => ModeKey::Resize,
+            "icon-gen" => ModeKey::IconGen,
+            _ => ModeKey::Png,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +105,8 @@ pub(crate) struct FileInfo {
     pub(crate) source_size: Option<u64>,
     pub(crate) target_size: Option<u64>,
     pub(crate) target_name: Option<String>,
+    /// 处理失败时的原因，供队列行内展示。
+    pub(crate) error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +184,7 @@ pub(crate) struct ImageToolApp {
 
 impl ImageToolApp {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let config = crate::config::load();
         let digits = Regex::new(r"^\d{0,6}$").unwrap();
         let resize_w_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -188,21 +202,21 @@ impl ImageToolApp {
                 .min(0.0)
                 .max(5.0)
                 .step(1.0)
-                .default_value(2.0)
+                .default_value((config.png_level.clamp(1, 6) - 1) as f32)
         });
         let jpeg_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
                 .max(40.0)
                 .step(5.0)
-                .default_value(30.0)
+                .default_value((snap_quality_60_100(config.jpeg_quality) as i32 - 60) as f32)
         });
         let webp_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.0)
                 .max(40.0)
                 .step(5.0)
-                .default_value(30.0)
+                .default_value((snap_quality_60_100(config.webp_quality) as i32 - 60) as f32)
         });
 
         let target_items: Vec<SharedString> = IconGenTarget::ALL
@@ -247,6 +261,7 @@ impl ImageToolApp {
             cx.subscribe(&png_slider, |this, _, event: &SliderEvent, cx| {
                 let SliderEvent::Change(value) = event;
                 this.png_level = (value.end().round() as i32 + 1).clamp(1, 6) as u8;
+                this.persist();
                 cx.notify();
             }),
         );
@@ -255,6 +270,7 @@ impl ImageToolApp {
                 let SliderEvent::Change(value) = event;
                 this.jpeg_quality =
                     snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+                this.persist();
                 cx.notify();
             }),
         );
@@ -263,6 +279,7 @@ impl ImageToolApp {
                 let SliderEvent::Change(value) = event;
                 this.webp_quality =
                     snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+                this.persist();
                 cx.notify();
             }),
         );
@@ -278,17 +295,17 @@ impl ImageToolApp {
         ));
 
         Self {
-            mode: ModeKey::Png,
+            mode: ModeKey::parse(&config.mode),
             paths: Vec::new(),
-            output_dir: None,
+            output_dir: config.output_dir.clone(),
             status_text: "就绪".to_string(),
             is_processing: false,
             is_stopping: false,
-            rename: false,
-            png_level: 3,
-            jpeg_quality: 90,
-            webp_quality: 90,
-            webp_lossless: false,
+            rename: config.rename,
+            png_level: config.png_level.clamp(1, 6),
+            jpeg_quality: snap_quality_60_100(config.jpeg_quality),
+            webp_quality: snap_quality_60_100(config.webp_quality),
+            webp_lossless: config.webp_lossless,
             resize_width: 1920,
             resize_height: 0,
             resize_w_input,
@@ -320,6 +337,19 @@ impl ImageToolApp {
 
     pub(crate) fn version() -> &'static str {
         env!("CARGO_PKG_VERSION")
+    }
+
+    /// 把当前参数写入本地配置；写入失败时静默忽略，不影响使用。
+    pub(crate) fn persist(&self) {
+        crate::config::save(&crate::config::AppConfig {
+            mode: self.mode.as_str().to_string(),
+            png_level: self.png_level,
+            jpeg_quality: self.jpeg_quality,
+            webp_quality: self.webp_quality,
+            webp_lossless: self.webp_lossless,
+            rename: self.rename,
+            output_dir: self.output_dir.clone(),
+        });
     }
 
     fn ensure_file_info(&mut self, path: &str) {
@@ -396,6 +426,7 @@ impl ImageToolApp {
     pub(crate) fn pick_output_dir(&mut self, cx: &mut Context<Self>) {
         if let Some(dir) = FileDialog::new().pick_folder() {
             self.output_dir = Some(dir.to_string_lossy().into_owned());
+            self.persist();
             cx.notify();
         }
     }
@@ -409,6 +440,7 @@ impl ImageToolApp {
         self.completed = 0;
         self.total = 0;
         self.status_text = "就绪".to_string();
+        self.persist();
         cx.notify();
     }
 
@@ -442,8 +474,13 @@ impl ImageToolApp {
         }
 
         if self.output_dir.is_none() {
-            self.confirm_message =
-                "未选择输出目录，处理后的图片将保存在源文件所在目录。是否继续？".to_string();
+            self.confirm_message = if self.rename {
+                "未选择输出目录：结果保存在源文件所在目录，文件名带模式后缀，不会覆盖原文件。是否继续？"
+                    .to_string()
+            } else {
+                "未选择输出目录：结果会直接覆盖同名源文件，缩放还会替换原图尺寸且无法还原。是否继续？"
+                    .to_string()
+            };
             self.show_confirm = true;
             cx.notify();
             return;
@@ -479,8 +516,10 @@ impl ImageToolApp {
             let info = self.file_info.entry(path.clone()).or_default();
             info.target_size = None;
             info.target_name = None;
+            info.error = None;
         }
         self.status_text = format!("处理中… 0 / {}", self.paths.len());
+        self.persist();
         cx.notify();
 
         let request = BatchRequest {
@@ -499,37 +538,58 @@ impl ImageToolApp {
                 })
             });
 
-            while let Some(event) = rx.next().await {
+            let mut last_notify = Instant::now();
+
+            loop {
+                let Some(event) = rx.next().await else {
+                    break;
+                };
+                let mut batch = vec![event];
+                while let Ok(next) = rx.try_recv() {
+                    batch.push(next);
+                }
+
                 if let Some(entity) = weak.upgrade() {
                     let _ = async_cx.update_entity(&entity, |app, cx| {
-                        if let Some(result) = event.result {
-                            let done = event.index + 1;
-                            app.completed = done;
-                            app.total = event.total;
-                            app.status_text = format!("处理中… {} / {}", done, event.total);
+                        for event in batch {
+                            if let Some(result) = event.result {
+                                app.completed += 1;
+                                app.total = event.total;
+                                app.status_text =
+                                    format!("处理中… {} / {}", app.completed, event.total);
 
-                            let info = app.file_info.entry(event.path.clone()).or_default();
-                            if let Some(original) = result.original_bytes {
-                                info.source_size = Some(original);
-                            }
-                            if result.success {
-                                info.target_size = result.output_bytes;
-                                info.target_name =
-                                    result.output_path.as_deref().map(crate::utils::short_name);
-                            }
-                            app.file_status.insert(
-                                event.path.clone(),
+                                let info = app.file_info.entry(event.path.clone()).or_default();
+                                if let Some(original) = result.original_bytes {
+                                    info.source_size = Some(original);
+                                }
                                 if result.success {
-                                    FileStatus::Success
+                                    info.target_size = result.output_bytes;
+                                    info.target_name = result
+                                        .output_path
+                                        .as_deref()
+                                        .map(crate::utils::short_name);
+                                    info.error = None;
                                 } else {
-                                    FileStatus::Error
-                                },
-                            );
-                        } else {
-                            app.file_status
-                                .insert(event.path.clone(), FileStatus::Processing);
+                                    info.error = result.message.clone();
+                                }
+                                app.file_status.insert(
+                                    event.path.clone(),
+                                    if result.success {
+                                        FileStatus::Success
+                                    } else {
+                                        FileStatus::Error
+                                    },
+                                );
+                            } else {
+                                app.file_status
+                                    .insert(event.path.clone(), FileStatus::Processing);
+                            }
                         }
-                        cx.notify();
+
+                        if last_notify.elapsed() >= Duration::from_millis(40) {
+                            last_notify = Instant::now();
+                            cx.notify();
+                        }
                     });
                 }
             }

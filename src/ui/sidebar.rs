@@ -132,6 +132,7 @@ fn mode_card(
                 return;
             }
             this.mode = mode;
+            this.persist();
             cx.notify();
         }))
 }
@@ -237,6 +238,7 @@ pub(crate) fn render_sidebar(
                                             .disabled(app.is_processing)
                                             .on_click(cx.listener(|this, checked, _, cx| {
                                                 this.rename = *checked;
+                                                this.persist();
                                                 cx.notify();
                                             })),
                                     ),
@@ -288,6 +290,7 @@ pub(crate) fn render_sidebar(
                                         .disabled(app.is_processing)
                                         .on_click(cx.listener(|this, checked, _, cx| {
                                             this.webp_lossless = *checked;
+                                            this.persist();
                                             cx.notify();
                                         })),
                                 ),

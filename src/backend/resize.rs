@@ -60,6 +60,10 @@ pub fn resize_image_only_shrink(
     let (dst_w, dst_h) = compute_resize_dims(src_w, src_h, target_w, target_h)?;
 
     if dst_w == src_w && dst_h == src_h {
+        // 输出与源文件相同（无输出目录且未重命名）时无需复制，直接按原样返回。
+        if input == output {
+            return Ok((original, original));
+        }
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -120,4 +124,53 @@ pub fn resize_image_only_shrink(
     }
     fs::write(output, &buf)?;
     Ok((original, buf.len() as u64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resize_image_only_shrink;
+    use image::{Rgb, RgbImage};
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "z-img-tools-resize-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn same_size_and_same_path_is_untouched() {
+        let dir = temp_dir("noop");
+        let path = dir.join("same.png");
+        RgbImage::from_pixel(32, 32, Rgb([10, 20, 30]))
+            .save(&path)
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let (original, output) = resize_image_only_shrink(&path, &path, 32, 32).unwrap();
+
+        assert_eq!(original, before.len() as u64);
+        assert_eq!(output, original);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_aspect_ratio_when_only_width_given() {
+        let dir = temp_dir("ratio");
+        let input = dir.join("in.png");
+        let output = dir.join("out.png");
+        RgbImage::from_pixel(100, 50, Rgb([1, 2, 3]))
+            .save(&input)
+            .unwrap();
+
+        resize_image_only_shrink(&input, &output, 40, 0).unwrap();
+
+        let resized = image::open(&output).unwrap();
+        assert_eq!((resized.width(), resized.height()), (40, 20));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

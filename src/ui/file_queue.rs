@@ -1,11 +1,14 @@
-use crate::app::{FileInfo, FileStatus, ImageToolApp, ModeKey};
+use crate::app::{FileStatus, ImageToolApp, ModeKey};
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{
+    Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px, uniform_list,
+};
 use gpui_component::{
     Disableable, Icon,
     button::{Button, ButtonVariants as _},
 };
+use std::sync::Arc;
 
 fn dir_label(app: &ImageToolApp) -> String {
     match &app.output_dir {
@@ -172,19 +175,70 @@ fn render_empty() -> impl IntoElement {
         )
 }
 
-fn render_file_row(
-    index: usize,
-    path: &str,
+/// 队列中一行的展示数据快照，供虚拟列表按需渲染。
+#[derive(Clone)]
+struct QueueRow {
+    name: String,
     status: FileStatus,
-    info: Option<&FileInfo>,
-) -> impl IntoElement {
-    let (badge_bg, badge_fg) = status_colors(status);
-    let source_size = format_opt(info.and_then(|info| info.source_size));
-    let target_size = info.and_then(|info| info.target_size);
-    let target_name = if status == FileStatus::Success {
-        info.and_then(|info| info.target_name.clone())
+    source_size: Option<u64>,
+    target_name: Option<String>,
+    target_size: Option<u64>,
+    error: Option<String>,
+}
+
+fn render_file_row(index: usize, row: QueueRow) -> impl IntoElement {
+    let (badge_bg, badge_fg) = status_colors(row.status);
+    let source_size = format_opt(row.source_size);
+    let target_name = if row.status == FileStatus::Success {
+        row.target_name
     } else {
         None
+    };
+    let target_size = row.target_size;
+    let failure = if row.status == FileStatus::Error {
+        Some(row.error.unwrap_or_else(|| "处理失败".to_string()))
+    } else {
+        None
+    };
+
+    let second_line = match failure {
+        Some(message) => div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .min_w_0()
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(theme::danger())
+                    .child(message),
+            )
+            .into_any_element(),
+        None => div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(theme::text_muted())
+            .child(source_size)
+            .when_some(target_size, |this, target| {
+                this.child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::success())
+                        .child("→"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::success())
+                        .child(format_bytes_u64(target)),
+                )
+            })
+            .into_any_element(),
     };
 
     div()
@@ -193,7 +247,8 @@ fn render_file_row(
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .p(px(12.))
+        .h(px(62.))
+        .px(px(12.))
         .rounded(px(10.))
         .border(theme::hairline())
         .border_color(theme::border().alpha(0.75))
@@ -222,7 +277,7 @@ fn render_file_row(
                                 .truncate()
                                 .text_size(px(14.))
                                 .text_color(theme::text_secondary())
-                                .child(short_name(path)),
+                                .child(row.name),
                         )
                         .when_some(target_name, |this, name| {
                             this.child(
@@ -244,30 +299,7 @@ fn render_file_row(
                             )
                         }),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(12.))
-                        .text_color(theme::text_muted())
-                        .child(source_size)
-                        .when_some(target_size, |this, target| {
-                            this.child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme::success())
-                                    .child("→"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::success())
-                                    .child(format_bytes_u64(target)),
-                            )
-                        }),
-                ),
+                .child(second_line),
         )
         .child(
             div()
@@ -282,7 +314,7 @@ fn render_file_row(
                 .text_size(px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(badge_fg)
-                .child(status.label()),
+                .child(row.status.label()),
         )
 }
 
@@ -295,20 +327,27 @@ pub(crate) fn render_main(
     }
 
     let is_empty = app.paths.is_empty();
-    let rows: Vec<_> = app
-        .paths
-        .iter()
-        .enumerate()
-        .map(|(index, path)| {
-            let status = app
-                .file_status
-                .get(path)
-                .copied()
-                .unwrap_or(FileStatus::Pending);
-            let info = app.file_info.get(path);
-            render_file_row(index, path, status, info).into_any_element()
-        })
-        .collect();
+    let rows: Arc<Vec<QueueRow>> = Arc::new(
+        app.paths
+            .iter()
+            .map(|path| {
+                let status = app
+                    .file_status
+                    .get(path)
+                    .copied()
+                    .unwrap_or(FileStatus::Pending);
+                let info = app.file_info.get(path);
+                QueueRow {
+                    name: short_name(path),
+                    status,
+                    source_size: info.and_then(|info| info.source_size),
+                    target_name: info.and_then(|info| info.target_name.clone()),
+                    target_size: info.and_then(|info| info.target_size),
+                    error: info.and_then(|info| info.error.clone()),
+                }
+            })
+            .collect(),
+    );
 
     div()
         .flex_1()
@@ -331,7 +370,8 @@ pub(crate) fn render_main(
                         .id("file_list")
                         .flex_1()
                         .min_h_0()
-                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
                         .p(px(10.))
                         .rounded(px(12.))
                         .border(theme::hairline())
@@ -350,13 +390,22 @@ pub(crate) fn render_main(
                         .child(if is_empty {
                             render_empty().into_any_element()
                         } else {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(10.))
-                                .w_full()
-                                .children(rows)
-                                .into_any_element()
+                            let list_rows = rows.clone();
+                            let count = rows.len();
+                            uniform_list("file_rows", count, move |range, _window, _cx| {
+                                range
+                                    .map(|index| {
+                                        div()
+                                            .h(px(72.))
+                                            .pb(px(10.))
+                                            .child(render_file_row(index, list_rows[index].clone()))
+                                            .into_any_element()
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .flex_1()
+                            .min_h_0()
+                            .into_any_element()
                         }),
                 ),
         )
