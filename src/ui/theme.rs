@@ -13,11 +13,12 @@ pub(crate) fn scale_factor() -> f32 {
     SCALE_MILLI.load(Ordering::Relaxed) as f32 / 1000.0
 }
 
-/// 1px 逻辑边框在 150% 缩放下只有 1.5 个物理像素，GPUI 的边框抗锯齿会被
-/// 元素边界裁掉一侧，导致左右粗细不一致。这里把边框宽度对齐到整数物理像素。
+/// 1 个物理像素的细分割线：把逻辑宽度换算成恰好一个物理像素。
+/// 直接写 1px 逻辑宽度在 150% 缩放下会变成 1.5 个物理像素，GPUI 的抗锯齿
+/// 会因元素边界裁切导致左右/上下深浅不一，这里按缩放比换算后线条更细也更均匀。
 pub(crate) fn hairline() -> Pixels {
     let scale = scale_factor().max(1.0);
-    px(scale.ceil() / scale)
+    px(1.0 / scale)
 }
 
 fn c(value: u32) -> Hsla {
