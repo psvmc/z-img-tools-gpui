@@ -392,7 +392,61 @@ pub(crate) fn render_settings(
                                         .child(format!("v{}", ImageToolApp::version())),
                                 ),
                         )
-                        .child(render_update_area(app, cx)),
+                        .child(render_update_area(app, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .pt(px(12.))
+                                .border_t(theme::hairline())
+                                .border_color(theme::border().alpha(0.75))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::text_secondary())
+                                        .child("关于"),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(12.))
+                                        .px(px(10.))
+                                        .py(px(8.))
+                                        .rounded(px(8.))
+                                        .bg(theme::input_bg())
+                                        .border(theme::hairline())
+                                        .border_color(theme::border().alpha(0.75))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(theme::text_secondary())
+                                                .child("作者"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("author_link")
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(3.))
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme::accent())
+                                                .cursor_pointer()
+                                                .hover(|style| {
+                                                    style.text_color(theme::accent_hover())
+                                                })
+                                                .child("码客说")
+                                                .child(div().text_size(px(11.)).child("↗"))
+                                                .on_click(|_, _, cx| {
+                                                    cx.open_url("https://www.psvmc.cn/me/")
+                                                }),
+                                        ),
+                                ),
+                        ),
                 ),
         )
 }
