@@ -1,16 +1,16 @@
 use crate::backend::{
-    cancel_set, generate_icons, process_batch, scan_dir_images, BatchRequest, CompressMode,
-    FileProcessResult, IconGenRequest, IconGenResult, IconGenTarget, ProgressEvent,
+    BatchRequest, CompressMode, FileProcessResult, IconGenRequest, IconGenResult, IconGenTarget,
+    ProgressEvent, cancel_set, generate_icons, process_batch, scan_dir_images,
 };
-use crate::utils::snap_quality_60_100;
 use crate::update::{self, UpdateInfo};
+use crate::utils::snap_quality_60_100;
 use futures::{channel::mpsc, stream::StreamExt};
 use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Timer, Window};
 use gpui_component::{
+    IndexPath,
     dropdown::{DropdownEvent, DropdownState},
     input::{InputEvent, InputState},
     slider::{SliderEvent, SliderState},
-    IndexPath,
 };
 use regex::Regex;
 use rfd::FileDialog;
@@ -209,43 +209,63 @@ impl ImageToolApp {
             .iter()
             .map(|target| SharedString::from(target.label()))
             .collect();
-        let icon_target_dropdown = cx.new(|cx| {
-            DropdownState::new(target_items, Some(IndexPath::new(0)), window, cx)
-        });
+        let icon_target_dropdown =
+            cx.new(|cx| DropdownState::new(target_items, Some(IndexPath::new(0)), window, cx));
 
         let mut subscriptions = Vec::new();
 
-        subscriptions.push(cx.subscribe(&resize_w_input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.resize_width = this.resize_w_input.read(cx).value().trim().parse().unwrap_or(0);
-                cx.notify();
-            }
-        }));
-        subscriptions.push(cx.subscribe(&resize_h_input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.resize_height =
-                    this.resize_h_input.read(cx).value().trim().parse().unwrap_or(0);
-                cx.notify();
-            }
-        }));
+        subscriptions.push(
+            cx.subscribe(&resize_w_input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.resize_width = this
+                        .resize_w_input
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .parse()
+                        .unwrap_or(0);
+                    cx.notify();
+                }
+            }),
+        );
+        subscriptions.push(
+            cx.subscribe(&resize_h_input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.resize_height = this
+                        .resize_h_input
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .parse()
+                        .unwrap_or(0);
+                    cx.notify();
+                }
+            }),
+        );
 
-        subscriptions.push(cx.subscribe(&png_slider, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event;
-            this.png_level = (value.end().round() as i32 + 1).clamp(1, 6) as u8;
-            cx.notify();
-        }));
-        subscriptions.push(cx.subscribe(&jpeg_slider, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event;
-            this.jpeg_quality =
-                snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
-            cx.notify();
-        }));
-        subscriptions.push(cx.subscribe(&webp_slider, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event;
-            this.webp_quality =
-                snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
-            cx.notify();
-        }));
+        subscriptions.push(
+            cx.subscribe(&png_slider, |this, _, event: &SliderEvent, cx| {
+                let SliderEvent::Change(value) = event;
+                this.png_level = (value.end().round() as i32 + 1).clamp(1, 6) as u8;
+                cx.notify();
+            }),
+        );
+        subscriptions.push(
+            cx.subscribe(&jpeg_slider, |this, _, event: &SliderEvent, cx| {
+                let SliderEvent::Change(value) = event;
+                this.jpeg_quality =
+                    snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+                cx.notify();
+            }),
+        );
+        subscriptions.push(
+            cx.subscribe(&webp_slider, |this, _, event: &SliderEvent, cx| {
+                let SliderEvent::Change(value) = event;
+                this.webp_quality =
+                    snap_quality_60_100((value.end().round() as i32 + 60).clamp(60, 100) as u8);
+                cx.notify();
+            }),
+        );
 
         subscriptions.push(cx.subscribe(
             &icon_target_dropdown,
@@ -303,10 +323,12 @@ impl ImageToolApp {
     }
 
     fn ensure_file_info(&mut self, path: &str) {
-        self.file_info.entry(path.to_string()).or_insert_with(|| FileInfo {
-            source_size: fs::metadata(path).ok().map(|meta| meta.len()),
-            ..Default::default()
-        });
+        self.file_info
+            .entry(path.to_string())
+            .or_insert_with(|| FileInfo {
+                source_size: fs::metadata(path).ok().map(|meta| meta.len()),
+                ..Default::default()
+            });
         self.file_status
             .entry(path.to_string())
             .or_insert(FileStatus::Pending);
@@ -492,10 +514,8 @@ impl ImageToolApp {
                             }
                             if result.success {
                                 info.target_size = result.output_bytes;
-                                info.target_name = result
-                                    .output_path
-                                    .as_deref()
-                                    .map(crate::utils::short_name);
+                                info.target_name =
+                                    result.output_path.as_deref().map(crate::utils::short_name);
                             }
                             app.file_status.insert(
                                 event.path.clone(),
@@ -550,7 +570,10 @@ impl ImageToolApp {
     }
 
     pub(crate) fn pick_icon_source(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = FileDialog::new().add_filter("PNG Image", &["png"]).pick_file() {
+        if let Some(path) = FileDialog::new()
+            .add_filter("PNG Image", &["png"])
+            .pick_file()
+        {
             let path = path.to_string_lossy().into_owned();
             self.icon_source_size = fs::metadata(&path).ok().map(|meta| meta.len());
             self.icon_source = Some(path);

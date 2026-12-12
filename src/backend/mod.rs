@@ -8,9 +8,9 @@ pub mod types;
 pub mod webp;
 
 pub use icon_gen::generate_icons;
-pub use process::{process_batch, ProgressEvent};
+pub use process::{ProgressEvent, process_batch};
 pub use scan::scan_dir_images;
 pub use types::{
-    cancel_set, BatchRequest, CompressMode, FileProcessResult, IconGenRequest, IconGenResult,
-    IconGenTarget,
+    BatchRequest, CompressMode, FileProcessResult, IconGenRequest, IconGenResult, IconGenTarget,
+    cancel_set,
 };

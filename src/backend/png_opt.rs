@@ -1,5 +1,5 @@
-use super::types::{is_png, ImageOpError};
-use oxipng::{optimize_from_memory, Deflater, Options};
+use super::types::{ImageOpError, is_png};
+use oxipng::{Deflater, Options, optimize_from_memory};
 use std::fs;
 use std::path::Path;
 use std::time::Duration;

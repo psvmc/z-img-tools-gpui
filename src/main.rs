@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
 mod assets;
@@ -10,11 +10,11 @@ mod utils;
 use app::ImageToolApp;
 use assets::Assets;
 use gpui::{
-    px, size, white, App, AppContext as _, Application, Bounds, WindowBounds, WindowOptions,
+    App, AppContext as _, Application, Bounds, WindowBounds, WindowOptions, px, size, white,
 };
 use gpui_component::{
-    theme::{Theme, ThemeMode},
     Root,
+    theme::{Theme, ThemeMode},
 };
 
 fn configure_theme(cx: &mut App) {

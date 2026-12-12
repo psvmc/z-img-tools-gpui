@@ -1,9 +1,9 @@
 use crate::app::{ImageToolApp, ModeKey};
 use crate::ui::theme;
 use crate::utils::png_level_hint;
-use gpui::{div, point, prelude::*, px, BoxShadow, Context, FontWeight, IntoElement};
+use gpui::{BoxShadow, Context, FontWeight, IntoElement, div, point, prelude::*, px};
 use gpui_component::{
-    input::TextInput, slider::Slider, switch::Switch, Disableable, Icon, Sizable,
+    Disableable, Icon, Sizable, input::TextInput, slider::Slider, switch::Switch,
 };
 
 const PNG_LEVEL_SHORT: [&str; 6] = ["快速", "较快", "标准", "较强", "强力", "极限"];

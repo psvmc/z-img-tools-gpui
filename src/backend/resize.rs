@@ -1,4 +1,4 @@
-use super::types::{extension_lower, ImageOpError};
+use super::types::{ImageOpError, extension_lower};
 use image::codecs::bmp::BmpEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;

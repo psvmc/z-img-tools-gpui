@@ -1,10 +1,10 @@
 use crate::app::{FileInfo, FileStatus, ImageToolApp, ModeKey};
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{div, prelude::*, px, Context, ExternalPaths, FontWeight, IntoElement};
+use gpui::{Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px};
 use gpui_component::{
-    button::{Button, ButtonVariants as _},
     Disableable, Icon,
+    button::{Button, ButtonVariants as _},
 };
 
 fn dir_label(app: &ImageToolApp) -> String {

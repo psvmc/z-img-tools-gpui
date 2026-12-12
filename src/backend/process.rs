@@ -2,8 +2,8 @@ use super::jpeg::compress_jpeg;
 use super::png_opt::compress_png_lossless;
 use super::resize::resize_image_only_shrink;
 use super::types::{
-    cancel_reset, dest_path, extension_lower, is_cancelled, BatchRequest, CompressMode,
-    FileProcessResult, ImageOpError,
+    BatchRequest, CompressMode, FileProcessResult, ImageOpError, cancel_reset, dest_path,
+    extension_lower, is_cancelled,
 };
 use super::webp::encode_webp;
 use std::path::{Path, PathBuf};

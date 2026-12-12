@@ -1,6 +1,6 @@
 //! 与参考项目一致的浅色主题色板。
 
-use gpui::{px, rgb, rgba, Hsla, Pixels};
+use gpui::{Hsla, Pixels, px, rgb, rgba};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static SCALE_MILLI: AtomicU32 = AtomicU32::new(1000);

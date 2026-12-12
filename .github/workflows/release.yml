@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "已存在的发布 tag（例如 v0.1.1）"
+        description: "已存在的发布 tag（例如 v0.1.3）"
         required: true
         type: string
 
@@ -20,8 +20,18 @@ env:
 
 jobs:
   build:
-    name: Build & Package Windows x64
-    runs-on: windows-latest
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+          - os: ubuntu-24.04
+            platform: linux
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -30,13 +40,14 @@ jobs:
           fetch-depth: 0
 
       - name: Verify release tag
-        shell: pwsh
+        shell: bash
         run: |
-          git rev-parse --verify "refs/tags/$env:RELEASE_TAG" 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            throw "tag $env:RELEASE_TAG 不存在，请先推送 tag"
-          }
-          Write-Output "release tag: $env:RELEASE_TAG"
+          set -euo pipefail
+          if ! git rev-parse --verify "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::tag ${RELEASE_TAG} 不存在，请先推送 tag"
+            exit 1
+          fi
+          echo "release tag: ${RELEASE_TAG}"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -47,6 +58,7 @@ jobs:
           workspaces: "."
 
       - name: Locate fxc.exe
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $root = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
@@ -58,20 +70,32 @@ jobs:
           Write-Output "fxc: $($fxc.FullName)"
           "GPUI_FXC_PATH=$($fxc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Build release
+      - name: Install Linux deps
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev
+
+      - name: Build (Windows / Linux)
+        if: matrix.platform != 'macos'
         run: cargo build --release --locked
 
-      - name: Read package version
-        id: version
+      - name: Build universal (macOS)
+        if: matrix.platform == 'macos'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package Windows installer
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.*)"' | Select-Object -First 1
           $version = $line.Matches[0].Groups[1].Value
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Install NSIS
-        shell: pwsh
-        run: |
           choco install nsis -y --no-progress
           $candidates = @(
             (Join-Path ${env:ProgramFiles(x86)} "NSIS"),
@@ -79,61 +103,100 @@ jobs:
           )
           $nsis = $candidates | Where-Object { Test-Path (Join-Path $_ "makensis.exe") } | Select-Object -First 1
           if (-not $nsis) { throw "未找到 makensis.exe" }
-          Write-Output "NSIS: $nsis"
-          "NSIS_DIR=$nsis" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force "dist" | Out-Null
           $out = Join-Path $pwd "dist\z-img-tools-gpui-amd64-installer.exe"
-          & (Join-Path $env:NSIS_DIR "makensis.exe") -V2 `
+          & (Join-Path $nsis "makensis.exe") -V2 `
             "-DAPP_VERSION=$version" `
             "-DAPP_EXE=$((Resolve-Path 'target/release/z-img-tools-gpui.exe').Path)" `
             "-DOUT_FILE=$out" `
             "build/windows/installer.nsi"
           if ($LASTEXITCODE -ne 0) { throw "NSIS 构建失败" }
           if (-not (Test-Path $out)) { throw "未生成安装包" }
-          Get-Item $out | Select-Object Name, Length
-
-      - name: Build portable zip
-        shell: pwsh
-        run: |
-          $version = "${{ steps.version.outputs.version }}"
-          $name = "z-img-tools-gpui-$version-windows-x64"
-          $dir = Join-Path "dist" $name
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item "target/release/z-img-tools-gpui.exe" $dir
-          Copy-Item "README.md" $dir
-          Compress-Archive -Path $dir -DestinationPath (Join-Path "dist" "$name.zip") -Force
           Get-ChildItem "dist" | Select-Object Name, Length
 
-      - name: Generate release notes
-        shell: pwsh
+      - name: Package macOS app
+        if: matrix.platform == 'macos'
+        shell: bash
         run: |
-          $tag = $env:RELEASE_TAG
-          $prev = git describe --tags --abbrev=0 "$tag^" 2>$null
-          if ($LASTEXITCODE -ne 0 -or -not $prev) {
-            $header = "## 变更（$tag）"
-            $body = "- 首个发布版本"
-          } else {
-            $header = "## 变更（$prev → $tag）"
-            $body = (git log "$prev..$tag" --pretty=format:"- %s (%h)" --no-merges) -join "`n"
-            if (-not $body) { $body = "- 仅版本号变更" }
-          }
-          $content = $header + "`n`n" + $body + "`n"
-          Set-Content -Path "release-notes.md" -Value $content -Encoding utf8
-          Get-Content "release-notes.md"
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          APP="dist/z-img-tools-gpui.app"
+          rm -rf dist
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create \
+            -output "$APP/Contents/MacOS/z-img-tools-gpui" \
+            target/aarch64-apple-darwin/release/z-img-tools-gpui \
+            target/x86_64-apple-darwin/release/z-img-tools-gpui
+          sed "s/__VERSION__/${VERSION}/g" build/macos/Info.plist > "$APP/Contents/Info.plist"
+          chmod +x "$APP/Contents/MacOS/z-img-tools-gpui"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" "dist/z-img-tools-gpui-macos-universal.zip"
+          ls -l dist
+
+      - name: Package Linux deb/rpm
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          export PATH="$HOME/go/bin:$PATH"
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+          sed "s/\${VERSION}/${VERSION}/g" build/linux/nfpm.yaml > /tmp/nfpm.yaml
+          mkdir -p dist
+          nfpm package --config /tmp/nfpm.yaml --packager deb --target "dist/z-img-tools-gpui.deb"
+          nfpm package --config /tmp/nfpm.yaml --packager rpm --target "dist/z-img-tools-gpui.rpm"
+          ls -l dist
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v5
         with:
-          name: release-${{ env.RELEASE_TAG }}
-          path: |
-            dist/*
-            release-notes.md
+          name: release-${{ matrix.platform }}
+          path: dist/*
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Generate release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${RELEASE_TAG}"
+          git fetch --tags --force
+          PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [ -z "$PREV" ]; then
+            {
+              echo "## 变更（${TAG}）"
+              echo
+              echo "- 首个发布版本"
+            } > release-notes.md
+          else
+            {
+              echo "## 变更（${PREV} → ${TAG}）"
+              echo
+              git log "${PREV}..${TAG}" --pretty=format:"- %s (%h)" --no-merges || true
+              echo
+            } > release-notes.md
+          fi
+          test -s release-notes.md
+          cat release-notes.md
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release files
+        run: find dist -type f -ls
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
@@ -141,8 +204,6 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: 图片压缩转换 ${{ env.RELEASE_TAG }}
           body_path: release-notes.md
-          files: |
-            dist/z-img-tools-gpui-amd64-installer.exe
-            dist/z-img-tools-gpui-*-windows-x64.zip
+          files: dist/*
           draft: false
           generate_release_notes: false

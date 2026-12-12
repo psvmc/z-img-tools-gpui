@@ -1,6 +1,6 @@
 use crate::app::ImageToolApp;
 use crate::ui::{dialogs, file_queue, sidebar, theme, toast};
-use gpui::{div, prelude::*, Context, IntoElement, Render, Window};
+use gpui::{Context, IntoElement, Render, Window, div, prelude::*};
 
 impl Render for ImageToolApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

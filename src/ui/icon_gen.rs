@@ -1,11 +1,11 @@
 use crate::app::ImageToolApp;
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{div, prelude::*, px, Context, FontWeight, IntoElement};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 use gpui_component::{
+    Disableable, Icon, Sizable,
     button::{Button, ButtonVariants as _},
     dropdown::Dropdown,
-    Disableable, Icon, Sizable,
 };
 
 fn path_row(label: &'static str, value: impl IntoElement, empty: bool) -> impl IntoElement {

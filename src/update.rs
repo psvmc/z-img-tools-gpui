@@ -86,16 +86,20 @@ fn check_api(current: &str) -> Result<Option<UpdateInfo>, String> {
         return Ok(None);
     }
 
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.eq_ignore_ascii_case(INSTALLER_ASSET))
-        .or_else(|| {
-            release.assets.iter().find(|asset| {
-                let name = asset.name.to_ascii_lowercase();
-                name.contains("installer") && name.ends_with(".exe")
+    let asset = if cfg!(windows) {
+        release
+            .assets
+            .iter()
+            .find(|asset| asset.name.eq_ignore_ascii_case(INSTALLER_ASSET))
+            .or_else(|| {
+                release.assets.iter().find(|asset| {
+                    let name = asset.name.to_ascii_lowercase();
+                    name.contains("installer") && name.ends_with(".exe")
+                })
             })
-        });
+    } else {
+        None
+    };
 
     Ok(Some(UpdateInfo {
         version: strip_v(&release.tag_name).to_string(),
@@ -140,14 +144,25 @@ fn check_feed(current: &str) -> Result<Option<UpdateInfo>, String> {
     };
     let tag = strip_v(&tag).to_string();
     let release_url = format!("https://github.com/{REPO}/releases/tag/v{tag}");
-    let asset_url = format!("https://github.com/{REPO}/releases/download/v{tag}/{INSTALLER_ASSET}");
+    let asset_url = installer_url(&tag);
 
     Ok(Some(UpdateInfo {
         version: tag,
         notes: String::new(),
         release_url,
-        asset_url: Some(asset_url),
+        asset_url,
     }))
+}
+
+/// 仅 Windows 支持应用内自动安装，其他平台打开 Release 页面手动下载。
+fn installer_url(tag: &str) -> Option<String> {
+    if cfg!(windows) {
+        Some(format!(
+            "https://github.com/{REPO}/releases/download/v{tag}/{INSTALLER_ASSET}"
+        ))
+    } else {
+        None
+    }
 }
 
 /// 下载安装包到临时目录，`progress` 会收到 (已下载字节, 总字节)。

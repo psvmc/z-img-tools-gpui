@@ -1,6 +1,6 @@
 use crate::app::{ToastKind, ToastState};
 use crate::ui::theme;
-use gpui::{div, prelude::*, px, FontWeight, IntoElement};
+use gpui::{FontWeight, IntoElement, div, prelude::*, px};
 use gpui_component::Icon;
 
 pub(crate) fn render_toast(toast: &ToastState) -> impl IntoElement {

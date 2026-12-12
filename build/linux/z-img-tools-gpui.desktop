@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=图片压缩转换
+GenericName=Image Tools
+Comment=PNG 无损压缩、JPG 压缩、转 WebP、等比缩放与图标生成
+Exec=z-img-tools-gpui
+Terminal=false
+Categories=Graphics;Utility;
+StartupWMClass=z-img-tools-gpui
