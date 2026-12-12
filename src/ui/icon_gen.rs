@@ -213,8 +213,14 @@ pub(crate) fn render_icon_gen(
                                         .child("目标平台"),
                                 )
                                 .child(
-                                    div().w(px(160.)).child(
-                                        Dropdown::new(&app.icon_target_dropdown).border(theme::hairline())
+                                    div().w(px(164.)).child(
+                                        Dropdown::new(&app.icon_target_dropdown)
+                                            .border(theme::hairline())
+                                            .border_color(theme::accent().alpha(0.45))
+                                            .bg(theme::accent().alpha(0.07))
+                                            .rounded(px(10.))
+                                            .shadow_none()
+                                            .text_color(theme::text_primary())
                                             .cursor_pointer()
                                             .small()
                                             .disabled(app.is_generating),
