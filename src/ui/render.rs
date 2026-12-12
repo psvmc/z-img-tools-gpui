@@ -29,14 +29,14 @@ impl Render for ImageToolApp {
             .font_family("Microsoft YaHei UI")
             .child(body);
 
-        if let Some(toast) = toast {
-            root = root.child(toast::render_toast(&toast).into_any_element());
-        }
         if let Some(confirm) = confirm {
             root = root.child(confirm);
         }
         if let Some(settings) = settings {
             root = root.child(settings);
+        }
+        if let Some(toast) = toast {
+            root = root.child(toast::render_toast(&toast).into_any_element());
         }
 
         root
