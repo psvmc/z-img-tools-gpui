@@ -372,50 +372,6 @@ pub(crate) fn render_sidebar(
         .shadow_md()
         .child(
             div()
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .p(px(16.))
-                .pb(px(14.))
-                .border_b(theme::hairline())
-                .border_color(theme::border().alpha(0.65))
-                .child(
-                    div()
-                        .w(px(4.))
-                        .h(px(40.))
-                        .rounded(px(4.))
-                        .bg(theme::accent())
-                        .shadow_sm(),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(17.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme::text_primary())
-                                .child("图片压缩转换"),
-                        )
-                        .child(
-                            div()
-                                .id("open_site")
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::text_muted())
-                                .cursor_pointer()
-                                .hover(|style| style.text_color(theme::accent()))
-                                .child("码客说")
-                                .on_click(|_, _, cx| cx.open_url("https://www.psvmc.cn/")),
-                        ),
-                ),
-        )
-        .child(
-            div()
                 .id("mode_panel")
                 .flex_1()
                 .min_h_0()
@@ -424,6 +380,7 @@ pub(crate) fn render_sidebar(
                 .flex_col()
                 .gap(px(8.))
                 .p(px(12.))
+                .pt(px(16.))
                 .child(mode_card(app, ModeKey::Png, cx))
                 .child(mode_card(app, ModeKey::Jpeg, cx))
                 .child(mode_card(app, ModeKey::Webp, cx))
