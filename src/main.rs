@@ -62,6 +62,8 @@ fn configure_theme(cx: &mut App) {
     theme.list_even = white();
     theme.popover = white();
     theme.popover_foreground = ui::theme::text_primary();
+    theme.accent = ui::theme::menu_tint();
+    theme.accent_foreground = ui::theme::text_primary();
     theme.selection = ui::theme::accent().alpha(0.25);
     theme.caret = ui::theme::text_primary();
     theme.scrollbar = ui::theme::main_bg();

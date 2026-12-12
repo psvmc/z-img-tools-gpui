@@ -131,6 +131,11 @@ pub(crate) fn overlay() -> Hsla {
     ca(0x00000099)
 }
 
+/// 菜单、下拉列表项的悬停与选中底色：主色浅色底，保证深色文字可读。
+pub(crate) fn menu_tint() -> Hsla {
+    c(0xb8e6ce)
+}
+
 /// 选中态卡片渐变起始色（success 14% 与白色混合，不透明避免阴影透出）
 pub(crate) fn active_card_from() -> Hsla {
     c(0xdef4e8)
