@@ -199,7 +199,7 @@ pub(crate) fn render_icon_gen(
                                     cx.listener(|this, _, _, cx| this.pick_icon_output_dir(cx)),
                                 ),
                         )
-                        .child(div().w(px(1.)).h(px(24.)).bg(theme::border()))
+                        .child(div().w(theme::hairline()).h(px(24.)).bg(theme::border()))
                         .child(
                             div()
                                 .flex()

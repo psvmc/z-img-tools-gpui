@@ -33,7 +33,7 @@ fn status_colors(status: FileStatus) -> (gpui::Hsla, gpui::Hsla) {
 }
 
 fn action_divider() -> impl IntoElement {
-    div().w(px(1.)).h(px(24.)).bg(theme::border())
+    div().w(theme::hairline()).h(px(24.)).bg(theme::border())
 }
 
 fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
@@ -41,6 +41,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
     let hint = dir_label(app);
     let is_processing = app.is_processing;
     let is_stopping = app.is_stopping;
+    let is_empty = app.paths.is_empty();
 
     div()
         .flex()
@@ -109,7 +110,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .cursor_pointer()
                         .when(is_processing, |this| this.danger())
                         .when(!is_processing, |this| this.success())
-                        .disabled(is_stopping)
+                        .disabled(is_stopping || (!is_processing && is_empty))
                         .icon(Icon::empty().path(if is_processing {
                             "icons/stop-square.svg"
                         } else {
@@ -428,7 +429,6 @@ pub(crate) fn render_main(
                     theme::text_muted().alpha(0.45)
                 }))
                 .child(div().child(app.status_text.clone()))
-                .child(div().opacity(0.3).child("|"))
                 .child(div().flex_1())
                 .child(format!("{} 个文件", app.paths.len())),
         )

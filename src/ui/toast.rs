@@ -13,7 +13,7 @@ pub(crate) fn render_toast(toast: &ToastState) -> impl IntoElement {
 
     div()
         .absolute()
-        .bottom(px(24.))
+        .bottom(px(48.))
         .left(px(0.))
         .right(px(0.))
         .flex()

@@ -433,7 +433,6 @@ impl ImageToolApp {
 
     pub(crate) fn clear_all(&mut self, cx: &mut Context<Self>) {
         self.paths.clear();
-        self.output_dir = None;
         self.file_status.clear();
         self.file_info.clear();
         self.results.clear();
