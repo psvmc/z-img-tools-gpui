@@ -56,6 +56,16 @@ pub(crate) fn input_bg() -> Hsla {
     c(0xf4f6fc)
 }
 
+/// 分组面板底色：比白色略冷的浅灰，用于在白卡之间制造层次
+pub(crate) fn surface() -> Hsla {
+    c(0xf7f9fd)
+}
+
+/// 状态栏等次级面板底色
+pub(crate) fn surface_alt() -> Hsla {
+    c(0xeef2f9)
+}
+
 pub(crate) fn border() -> Hsla {
     c(0xdde1ee)
 }

@@ -1,24 +1,32 @@
 use crate::app::{ImageToolApp, ModeKey};
 use crate::ui::theme;
 use crate::utils::png_level_hint;
-use gpui::{
-    div, point, prelude::*, px, BoxShadow, Context, FontWeight, IntoElement,
-};
+use gpui::{div, point, prelude::*, px, BoxShadow, Context, FontWeight, IntoElement};
 use gpui_component::{
-    input::TextInput,
-    slider::Slider,
-    switch::Switch,
-    Disableable, Icon, Sizable,
+    input::TextInput, slider::Slider, switch::Switch, Disableable, Icon, Sizable,
 };
 
 const PNG_LEVEL_SHORT: [&str; 6] = ["快速", "较快", "标准", "较强", "强力", "极限"];
 
 fn section_label(text: &'static str) -> impl IntoElement {
     div()
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::text_muted())
-        .child(text)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(
+            div()
+                .w(px(3.))
+                .h(px(10.))
+                .rounded_full()
+                .bg(theme::accent().alpha(0.85)),
+        )
+        .child(
+            div()
+                .text_size(px(10.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text_muted())
+                .child(text),
+        )
 }
 
 fn mode_card(
@@ -149,9 +157,14 @@ fn slider_row(
         .child(
             div()
                 .flex_shrink_0()
-                .min_w(px(44.))
-                .text_right()
-                .text_size(px(13.))
+                .min_w(px(46.))
+                .flex()
+                .justify_center()
+                .px(px(7.))
+                .py(px(2.))
+                .rounded(px(6.))
+                .bg(theme::accent().alpha(0.1))
+                .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::accent())
                 .child(value),
@@ -186,152 +199,161 @@ pub(crate) fn render_sidebar(
         .border_color(theme::border().alpha(0.75))
         .bg(theme::sidebar())
         .when(app.is_processing, |this| this.opacity(0.55))
-        .child(section_label("当前模式 · 参数"))
-        .when(mode != ModeKey::IconGen, |this| {
-            this.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .p(px(13.))
+                .rounded(px(12.))
+                .border(theme::hairline())
+                .border_color(theme::border().alpha(0.55))
+                .bg(theme::surface())
+                .child(section_label("当前模式 · 参数"))
+                .when(mode != ModeKey::IconGen, |this| {
+                    this.child(
                         div()
                             .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(12.))
+                            .flex_col()
+                            .gap(px(6.))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_secondary())
-                                    .child("重命名输出文件"),
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_secondary())
+                                            .child("重命名输出文件"),
+                                    )
+                                    .child(
+                                        Switch::new("rename")
+                                            .checked(app.rename)
+                                            .disabled(app.is_processing)
+                                            .on_click(cx.listener(|this, checked, _, cx| {
+                                                this.rename = *checked;
+                                                cx.notify();
+                                            })),
+                                    ),
                             )
-                            .child(
-                                Switch::new("rename")
-                                    .checked(app.rename)
-                                    .disabled(app.is_processing)
-                                    .on_click(cx.listener(|this, checked, _, cx| {
-                                        this.rename = *checked;
-                                        cx.notify();
-                                    })),
-                            ),
+                            .child(hint(if app.rename {
+                                "添加模式后缀，如 _pngopt、_jpg 等"
+                            } else {
+                                "保持源文件名，仅在需要时更改后缀"
+                            })),
                     )
-                    .child(hint(if app.rename {
-                        "添加模式后缀，如 _pngopt、_jpg 等"
-                    } else {
-                        "保持源文件名，仅在需要时更改后缀"
-                    })),
-            )
-        })
-        .child(match mode {
-            ModeKey::Png => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(slider_row(
-                    "压缩程度",
-                    PNG_LEVEL_SHORT[(app.png_level.clamp(1, 6) - 1) as usize],
-                    Slider::new(&png_slider).disabled(app.is_processing),
-                ))
-                .child(hint(png_level_hint(app.png_level))),
-            ModeKey::Jpeg => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(slider_row(
-                    "质量",
-                    app.jpeg_quality.to_string(),
-                    Slider::new(&jpeg_slider).disabled(app.is_processing),
-                )),
-            ModeKey::Webp => div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(
-                    div()
+                })
+                .child(match mode {
+                    ModeKey::Png => div()
                         .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.))
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(slider_row(
+                            "压缩程度",
+                            PNG_LEVEL_SHORT[(app.png_level.clamp(1, 6) - 1) as usize],
+                            Slider::new(&png_slider).disabled(app.is_processing),
+                        ))
+                        .child(hint(png_level_hint(app.png_level))),
+                    ModeKey::Jpeg => div().flex().flex_col().gap(px(8.)).child(slider_row(
+                        "质量",
+                        app.jpeg_quality.to_string(),
+                        Slider::new(&jpeg_slider).disabled(app.is_processing),
+                    )),
+                    ModeKey::Webp => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
                         .child(
                             div()
-                                .flex_1()
-                                .text_size(px(13.))
-                                .text_color(theme::text_secondary())
-                                .child("无损模式"),
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(12.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_size(px(13.))
+                                        .text_color(theme::text_secondary())
+                                        .child("无损模式"),
+                                )
+                                .child(
+                                    Switch::new("webp_lossless")
+                                        .checked(app.webp_lossless)
+                                        .disabled(app.is_processing)
+                                        .on_click(cx.listener(|this, checked, _, cx| {
+                                            this.webp_lossless = *checked;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(if app.webp_lossless {
+                            slider_row(
+                                "质量",
+                                "无损",
+                                div()
+                                    .h(px(20.))
+                                    .w_full()
+                                    .rounded_full()
+                                    .bg(theme::success().alpha(0.25)),
+                            )
+                            .into_any_element()
+                        } else {
+                            slider_row(
+                                "质量",
+                                app.webp_quality.to_string(),
+                                Slider::new(&webp_slider).disabled(app.is_processing),
+                            )
+                            .into_any_element()
+                        }),
+                    ModeKey::Resize => div()
+                        .grid()
+                        .grid_cols(2)
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_muted())
+                                        .child("宽度"),
+                                )
+                                .child(
+                                    TextInput::new(&resize_w_input)
+                                        .border(theme::hairline())
+                                        .small()
+                                        .w_full()
+                                        .disabled(app.is_processing),
+                                ),
                         )
                         .child(
-                            Switch::new("webp_lossless")
-                                .checked(app.webp_lossless)
-                                .disabled(app.is_processing)
-                                .on_click(cx.listener(|this, checked, _, cx| {
-                                    this.webp_lossless = *checked;
-                                    cx.notify();
-                                })),
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_muted())
+                                        .child("高度"),
+                                )
+                                .child(
+                                    TextInput::new(&resize_h_input)
+                                        .border(theme::hairline())
+                                        .small()
+                                        .w_full()
+                                        .disabled(app.is_processing),
+                                ),
                         ),
-                )
-                .child(if app.webp_lossless {
-                    slider_row(
-                        "质量",
-                        "无损",
-                        div()
-                            .h(px(20.))
-                            .w_full()
-                            .rounded_full()
-                            .bg(theme::success().alpha(0.25)),
-                    )
-                    .into_any_element()
-                } else {
-                    slider_row(
-                        "质量",
-                        app.webp_quality.to_string(),
-                        Slider::new(&webp_slider).disabled(app.is_processing),
-                    )
-                    .into_any_element()
+                    ModeKey::IconGen => div(),
                 }),
-            ModeKey::Resize => div()
-                .grid()
-                .grid_cols(2)
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme::text_muted())
-                                .child("宽度"),
-                        )
-                        .child(
-                            TextInput::new(&resize_w_input).border(theme::hairline())
-                                .small()
-                                .w_full()
-                                .disabled(app.is_processing),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme::text_muted())
-                                .child("高度"),
-                        )
-                        .child(
-                            TextInput::new(&resize_h_input).border(theme::hairline())
-                                .small()
-                                .w_full()
-                                .disabled(app.is_processing),
-                        ),
-                ),
-            ModeKey::IconGen => div(),
-        });
+        );
 
     div()
         .w(px(272.))

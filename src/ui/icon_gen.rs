@@ -37,9 +37,7 @@ fn path_row(label: &'static str, value: impl IntoElement, empty: bool) -> impl I
         )
 }
 
-fn render_result_item(
-    result: &crate::backend::IconGenResult,
-) -> impl IntoElement {
+fn render_result_item(result: &crate::backend::IconGenResult) -> impl IntoElement {
     let ok = result.success;
     let border = if ok {
         theme::success().alpha(0.45)
@@ -57,7 +55,7 @@ fn render_result_item(
         .items_start()
         .gap(px(10.))
         .p(px(12.))
-        .rounded(px(8.))
+        .rounded(px(10.))
         .border(theme::hairline())
         .border_color(border)
         .bg(bg)
@@ -156,18 +154,20 @@ pub(crate) fn render_icon_gen(
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(12.))
+                        .flex_col()
+                        .gap(px(4.))
+                        .min_w_0()
                         .child(
                             div()
-                                .text_size(px(16.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(17.))
+                                .font_weight(FontWeight::BOLD)
                                 .text_color(theme::text_primary())
                                 .child("图标生成"),
                         )
                         .child(
                             div()
                                 .text_size(px(12.))
+                                .line_height(px(16.))
                                 .text_color(theme::text_muted())
                                 .child("从 PNG 生成多尺寸图标"),
                         ),
@@ -241,7 +241,7 @@ pub(crate) fn render_icon_gen(
                 .flex_col()
                 .gap(px(7.))
                 .p(px(13.))
-                .rounded(px(8.))
+                .rounded(px(12.))
                 .border(theme::hairline())
                 .border_color(theme::border())
                 .bg(theme::card())
@@ -256,7 +256,7 @@ pub(crate) fn render_icon_gen(
                 .flex_col()
                 .gap(px(10.))
                 .p(px(14.))
-                .rounded(px(10.))
+                .rounded(px(12.))
                 .border(theme::hairline())
                 .border_color(theme::border())
                 .bg(theme::card())

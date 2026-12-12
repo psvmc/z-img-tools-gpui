@@ -20,9 +20,12 @@ pub(crate) fn render_confirm(
         .flex()
         .items_center()
         .justify_center()
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.cancel_confirm(cx);
-        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.cancel_confirm(cx);
+            }),
+        )
         .child(
             div()
                 .w(px(380.))
@@ -67,7 +70,8 @@ pub(crate) fn render_confirm(
                         .w_full()
                         .gap(px(10.))
                         .child(
-                            Button::new("confirm_cancel").border(theme::hairline())
+                            Button::new("confirm_cancel")
+                                .border(theme::hairline())
                                 .flex_1()
                                 .h(px(36.))
                                 .icon(Icon::empty().path("icons/x.svg"))
@@ -75,7 +79,8 @@ pub(crate) fn render_confirm(
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx))),
                         )
                         .child(
-                            Button::new("confirm_ok").border(theme::hairline())
+                            Button::new("confirm_ok")
+                                .border(theme::hairline())
                                 .primary()
                                 .flex_1()
                                 .h(px(36.))
@@ -101,14 +106,17 @@ pub(crate) fn render_settings(
         .flex()
         .items_center()
         .justify_center()
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.show_settings = false;
-            cx.notify();
-        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.show_settings = false;
+                cx.notify();
+            }),
+        )
         .child(
             div()
                 .w(px(360.))
-                .rounded(px(14.))
+                .rounded(px(16.))
                 .bg(theme::card())
                 .border(theme::hairline())
                 .border_color(theme::border())
@@ -121,8 +129,8 @@ pub(crate) fn render_settings(
                         .items_center()
                         .justify_between()
                         .gap(px(12.))
-                        .px(px(14.))
-                        .py(px(12.))
+                        .px(px(16.))
+                        .py(px(13.))
                         .border_b(theme::hairline())
                         .border_color(theme::border())
                         .child(
@@ -133,7 +141,8 @@ pub(crate) fn render_settings(
                                 .child("设置"),
                         )
                         .child(
-                            Button::new("settings_close").border(theme::hairline())
+                            Button::new("settings_close")
+                                .border(theme::hairline())
                                 .ghost()
                                 .icon(Icon::empty().path("icons/x.svg"))
                                 .tooltip("关闭")
@@ -145,7 +154,7 @@ pub(crate) fn render_settings(
                 )
                 .child(
                     div()
-                        .p(px(14.))
+                        .p(px(16.))
                         .flex()
                         .flex_col()
                         .gap(px(10.))
@@ -190,7 +199,8 @@ pub(crate) fn render_settings(
                                 .child("当前 GPUI 版本暂未接入自动更新。"),
                         )
                         .child(
-                            Button::new("check_update").border(theme::hairline())
+                            Button::new("check_update")
+                                .border(theme::hairline())
                                 .primary()
                                 .w_full()
                                 .h(px(36.))

@@ -1,9 +1,7 @@
 use crate::app::{FileInfo, FileStatus, ImageToolApp, ModeKey};
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{
-    div, prelude::*, px, Context, ExternalPaths, FontWeight, IntoElement,
-};
+use gpui::{div, prelude::*, px, Context, ExternalPaths, FontWeight, IntoElement};
 use gpui_component::{
     button::{Button, ButtonVariants as _},
     Disableable, Icon,
@@ -17,7 +15,9 @@ fn dir_label(app: &ImageToolApp) -> String {
 }
 
 fn format_opt(value: Option<u64>) -> String {
-    value.map(format_bytes_u64).unwrap_or_else(|| "—".to_string())
+    value
+        .map(format_bytes_u64)
+        .unwrap_or_else(|| "—".to_string())
 }
 
 fn status_colors(status: FileStatus) -> (gpui::Hsla, gpui::Hsla) {
@@ -42,22 +42,24 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(12.))
         .child(
             div()
                 .flex()
-                .items_center()
-                .gap(px(12.))
+                .flex_col()
+                .gap(px(4.))
+                .min_w_0()
                 .child(
                     div()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(17.))
+                        .font_weight(FontWeight::BOLD)
                         .text_color(theme::text_primary())
                         .child(title),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
+                        .line_height(px(16.))
                         .text_color(theme::text_muted())
                         .child(hint),
                 ),
@@ -69,14 +71,16 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .items_center()
                 .gap(px(8.))
                 .child(
-                    Button::new("pick_files").border(theme::hairline())
+                    Button::new("pick_files")
+                        .border(theme::hairline())
                         .primary()
                         .icon(Icon::empty().path("icons/plus.svg"))
                         .label("选择图片")
                         .on_click(cx.listener(|this, _, _, cx| this.pick_files(cx))),
                 )
                 .child(
-                    Button::new("pick_folder").border(theme::hairline())
+                    Button::new("pick_folder")
+                        .border(theme::hairline())
                         .info()
                         .icon(Icon::empty().path("icons/folder-plus.svg"))
                         .label("选择文件夹")
@@ -84,7 +88,8 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 )
                 .child(action_divider())
                 .child(
-                    Button::new("pick_output").border(theme::hairline())
+                    Button::new("pick_output")
+                        .border(theme::hairline())
                         .ghost()
                         .text_color(theme::success())
                         .icon(Icon::empty().path("icons/folder.svg"))
@@ -93,7 +98,8 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 )
                 .child(div().flex_1())
                 .child(
-                    Button::new("run_or_stop").border(theme::hairline())
+                    Button::new("run_or_stop")
+                        .border(theme::hairline())
                         .when(is_processing, |this| this.danger())
                         .when(!is_processing, |this| this.success())
                         .disabled(is_stopping)
@@ -118,7 +124,8 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         })),
                 )
                 .child(
-                    Button::new("clear_all").border(theme::hairline())
+                    Button::new("clear_all")
+                        .border(theme::hairline())
                         .danger()
                         .outline()
                         .icon(Icon::empty().path("icons/trash.svg"))
@@ -136,12 +143,21 @@ fn render_empty() -> impl IntoElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(12.))
+        .gap(px(14.))
         .child(
-            Icon::empty()
-                .path("icons/image-empty.svg")
-                .size(px(32.))
-                .text_color(theme::text_muted().alpha(0.5)),
+            div()
+                .size(px(56.))
+                .rounded_full()
+                .bg(theme::accent().alpha(0.08))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::empty()
+                        .path("icons/image-empty.svg")
+                        .size(px(26.))
+                        .text_color(theme::accent().alpha(0.65)),
+                ),
         )
         .child(
             div()
@@ -251,6 +267,9 @@ fn render_file_row(
         .child(
             div()
                 .flex_shrink_0()
+                .min_w(px(54.))
+                .flex()
+                .justify_center()
                 .px(px(8.))
                 .py(px(2.))
                 .rounded_full()
@@ -309,18 +328,20 @@ pub(crate) fn render_main(
                         .min_h_0()
                         .overflow_y_scroll()
                         .p(px(10.))
-                        .rounded(px(10.))
+                        .rounded(px(12.))
                         .border(theme::hairline())
-                        .border_color(theme::border())
-                        .bg(theme::main_bg())
-                        .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                            let dropped = paths
-                                .paths()
-                                .iter()
-                                .map(|path| path.to_string_lossy().into_owned())
-                                .collect();
-                            this.add_paths(dropped, cx);
-                        }))
+                        .border_color(theme::border().alpha(0.9))
+                        .bg(theme::surface())
+                        .on_drop::<ExternalPaths>(cx.listener(
+                            |this, paths: &ExternalPaths, _, cx| {
+                                let dropped = paths
+                                    .paths()
+                                    .iter()
+                                    .map(|path| path.to_string_lossy().into_owned())
+                                    .collect();
+                                this.add_paths(dropped, cx);
+                            },
+                        ))
                         .child(if is_empty {
                             render_empty().into_any_element()
                         } else {
@@ -337,17 +358,21 @@ pub(crate) fn render_main(
         .child(
             div()
                 .flex_shrink_0()
-                .h(px(32.))
+                .h(px(34.))
                 .px(px(16.))
-                .py(px(8.))
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .bg(theme::card())
+                .bg(theme::surface_alt())
                 .border_t(theme::hairline())
                 .border_color(theme::border())
                 .text_size(px(12.))
                 .text_color(theme::text_muted())
+                .child(div().size(px(6.)).rounded_full().bg(if app.is_processing {
+                    theme::success()
+                } else {
+                    theme::text_muted().alpha(0.45)
+                }))
                 .child(div().child(app.status_text.clone()))
                 .child(div().opacity(0.3).child("|"))
                 .child(div().flex_1())
