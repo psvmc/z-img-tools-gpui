@@ -216,7 +216,7 @@ pub(crate) fn render_icon_gen(
                                     div().w(px(164.)).child(
                                         Dropdown::new(&app.icon_target_dropdown)
                                             .border(theme::hairline())
-                                            .border_color(theme::accent().alpha(0.45))
+                                            .border_color(theme::accent())
                                             .bg(theme::accent().alpha(0.07))
                                             .rounded(px(10.))
                                             .shadow_none()

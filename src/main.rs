@@ -70,6 +70,7 @@ fn configure_theme(cx: &mut App) {
     theme.switch = ui::theme::border();
     theme.slider_bar = ui::theme::accent();
     theme.slider_thumb = white();
+    theme.ring = ui::theme::accent();
 
     theme.radius = ui::theme::radius();
     theme.radius_lg = ui::theme::radius_lg();
