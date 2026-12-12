@@ -5,20 +5,38 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "已存在的发布 tag（例如 v0.1.1）"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
-    name: Build Windows x64
+    name: Build & Package Windows x64
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Verify release tag
+        shell: pwsh
+        run: |
+          git rev-parse --verify "refs/tags/$env:RELEASE_TAG" 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            throw "tag $env:RELEASE_TAG 不存在，请先推送 tag"
+          }
+          Write-Output "release tag: $env:RELEASE_TAG"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -51,29 +69,80 @@ jobs:
           $version = $line.Matches[0].Groups[1].Value
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Package
-        id: package
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $candidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} "NSIS"),
+            (Join-Path $env:ProgramFiles "NSIS")
+          )
+          $nsis = $candidates | Where-Object { Test-Path (Join-Path $_ "makensis.exe") } | Select-Object -First 1
+          if (-not $nsis) { throw "未找到 makensis.exe" }
+          Write-Output "NSIS: $nsis"
+          "NSIS_DIR=$nsis" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force "dist" | Out-Null
+          $out = Join-Path $pwd "dist\z-img-tools-gpui-amd64-installer.exe"
+          & (Join-Path $env:NSIS_DIR "makensis.exe") -V2 `
+            "-DAPP_VERSION=$version" `
+            "-DAPP_EXE=$((Resolve-Path 'target/release/z-img-tools-gpui.exe').Path)" `
+            "-DOUT_FILE=$out" `
+            "build/windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS 构建失败" }
+          if (-not (Test-Path $out)) { throw "未生成安装包" }
+          Get-Item $out | Select-Object Name, Length
+
+      - name: Build portable zip
         shell: pwsh
         run: |
           $version = "${{ steps.version.outputs.version }}"
           $name = "z-img-tools-gpui-$version-windows-x64"
-          New-Item -ItemType Directory -Force "package/$name" | Out-Null
-          Copy-Item "target/release/z-img-tools-gpui.exe" "package/$name/"
-          Copy-Item "README.md" "package/$name/"
-          Compress-Archive -Path "package/$name" -DestinationPath "package/$name.zip"
-          "zip=package/$name.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $dir = Join-Path "dist" $name
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "target/release/z-img-tools-gpui.exe" $dir
+          Copy-Item "README.md" $dir
+          Compress-Archive -Path $dir -DestinationPath (Join-Path "dist" "$name.zip") -Force
+          Get-ChildItem "dist" | Select-Object Name, Length
 
-      - name: Upload artifact
+      - name: Generate release notes
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          $prev = git describe --tags --abbrev=0 "$tag^" 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $prev) {
+            $header = "## 变更（$tag）"
+            $body = "- 首个发布版本"
+          } else {
+            $header = "## 变更（$prev → $tag）"
+            $body = (git log "$prev..$tag" --pretty=format:"- %s (%h)" --no-merges) -join "`n"
+            if (-not $body) { $body = "- 仅版本号变更" }
+          }
+          $content = $header + "`n`n" + $body + "`n"
+          Set-Content -Path "release-notes.md" -Value $content -Encoding utf8
+          Get-Content "release-notes.md"
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v5
         with:
-          name: z-img-tools-gpui-windows-x64
-          path: ${{ steps.package.outputs.zip }}
+          name: release-${{ env.RELEASE_TAG }}
+          path: |
+            dist/*
+            release-notes.md
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          files: ${{ steps.package.outputs.zip }}
-          generate_release_notes: true
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: 图片压缩转换 ${{ env.RELEASE_TAG }}
+          body_path: release-notes.md
+          files: |
+            dist/z-img-tools-gpui-amd64-installer.exe
+            dist/z-img-tools-gpui-*-windows-x64.zip
           draft: false
+          generate_release_notes: false

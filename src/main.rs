@@ -4,6 +4,7 @@ mod app;
 mod assets;
 mod backend;
 mod ui;
+mod update;
 mod utils;
 
 use app::ImageToolApp;

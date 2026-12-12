@@ -1,9 +1,11 @@
-use crate::app::{ImageToolApp, ToastKind};
+use crate::app::{ImageToolApp, UpdateState};
 use crate::ui::theme;
-use gpui::{div, prelude::*, px, Context, FontWeight, IntoElement, MouseButton};
+use crate::update::UpdateInfo;
+use crate::utils::format_bytes_u64;
+use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, relative};
 use gpui_component::{
+    Disableable, Icon,
     button::{Button, ButtonVariants as _},
-    Icon,
 };
 
 pub(crate) fn render_confirm(
@@ -92,8 +94,201 @@ pub(crate) fn render_confirm(
         )
 }
 
+fn plain_notes(notes: &str) -> String {
+    notes
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim();
+            let stripped = trimmed.trim_start_matches('#').trim_start();
+            match stripped.strip_prefix("- ") {
+                Some(rest) => format!("• {rest}"),
+                None => stripped.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn render_update_available(info: &UpdateInfo, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    let notes = plain_notes(info.notes.trim());
+    let has_asset = info.asset_url.is_some();
+    let release_url = info.release_url.clone();
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .p(px(12.))
+        .rounded(px(10.))
+        .border(theme::hairline())
+        .border_color(theme::success().alpha(0.45))
+        .bg(theme::success().alpha(0.06))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary())
+                        .child(format!("发现新版本 v{}", info.version)),
+                )
+                .child(
+                    div()
+                        .id("update_notes_link")
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::accent())
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(theme::accent_hover()))
+                        .child("查看更新说明")
+                        .on_click(move |_, _, cx| cx.open_url(&release_url)),
+                ),
+        )
+        .when(!notes.is_empty(), |this| {
+            this.child(
+                div()
+                    .id("update_notes")
+                    .max_h(px(96.))
+                    .overflow_y_scroll()
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(theme::text_muted())
+                    .child(notes),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .w_full()
+                .child(
+                    Button::new("update_install")
+                        .border(theme::hairline())
+                        .primary()
+                        .flex_1()
+                        .h(px(36.))
+                        .label(if has_asset {
+                            "下载并安装"
+                        } else {
+                            "前往下载"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.install_update(cx))),
+                )
+                .child(
+                    Button::new("update_later")
+                        .border(theme::hairline())
+                        .ghost()
+                        .flex_1()
+                        .h(px(36.))
+                        .label("稍后")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update_state = UpdateState::Idle;
+                            cx.notify();
+                        })),
+                ),
+        )
+}
+
+fn render_update_downloading(written: u64, total: Option<u64>) -> impl IntoElement {
+    let total = total.filter(|total| *total > 0);
+    let fraction = total
+        .map(|total| (written as f32 / total as f32).clamp(0.0, 1.0))
+        .unwrap_or(0.0);
+    let label = match total {
+        Some(total) => format!(
+            "正在下载更新… {:.0}%（{} / {}）",
+            fraction * 100.0,
+            format_bytes_u64(written),
+            format_bytes_u64(total)
+        ),
+        None => format!("正在下载更新… {}", format_bytes_u64(written)),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(theme::text_secondary())
+                .child(label),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(6.))
+                .rounded_full()
+                .bg(theme::input_bg())
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(fraction))
+                        .rounded_full()
+                        .bg(theme::accent()),
+                ),
+        )
+}
+
+fn render_update_area(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    match app.update_state.clone() {
+        UpdateState::Available(info) => render_update_available(&info, cx).into_any_element(),
+        UpdateState::Downloading { written, total } => {
+            render_update_downloading(written, total).into_any_element()
+        }
+        other => {
+            let (message, color, checking) = match other {
+                UpdateState::Checking => (
+                    "正在从 GitHub 检查更新…".to_string(),
+                    theme::text_secondary(),
+                    true,
+                ),
+                UpdateState::UpToDate => ("已是最新版本。".to_string(), theme::success(), false),
+                UpdateState::Error(error) => (error, theme::danger(), false),
+                _ => (
+                    "从 GitHub 获取最新版本并下载安装。".to_string(),
+                    theme::text_muted(),
+                    false,
+                ),
+            };
+
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .text_color(color)
+                        .child(message),
+                )
+                .child(
+                    Button::new("check_update")
+                        .border(theme::hairline())
+                        .primary()
+                        .w_full()
+                        .h(px(36.))
+                        .label(if checking {
+                            "正在检查更新…"
+                        } else {
+                            "检查更新"
+                        })
+                        .disabled(checking)
+                        .on_click(cx.listener(|this, _, _, cx| this.check_update(cx))),
+                )
+                .into_any_element()
+        }
+    }
+}
+
 pub(crate) fn render_settings(
-    _app: &ImageToolApp,
+    app: &mut ImageToolApp,
     cx: &mut Context<ImageToolApp>,
 ) -> impl IntoElement {
     div()
@@ -191,28 +386,7 @@ pub(crate) fn render_settings(
                                         .child(format!("v{}", ImageToolApp::version())),
                                 ),
                         )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(18.))
-                                .text_color(theme::text_muted())
-                                .child("当前 GPUI 版本暂未接入自动更新。"),
-                        )
-                        .child(
-                            Button::new("check_update")
-                                .border(theme::hairline())
-                                .primary()
-                                .w_full()
-                                .h(px(36.))
-                                .label("检查更新")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_toast(
-                                        "当前 GPUI 版本暂未接入自动更新",
-                                        ToastKind::Default,
-                                        cx,
-                                    );
-                                })),
-                        ),
+                        .child(render_update_area(app, cx)),
                 ),
         )
 }

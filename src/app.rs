@@ -3,6 +3,7 @@ use crate::backend::{
     FileProcessResult, IconGenRequest, IconGenResult, IconGenTarget, ProgressEvent,
 };
 use crate::utils::snap_quality_60_100;
+use crate::update::{self, UpdateInfo};
 use futures::{channel::mpsc, stream::StreamExt};
 use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Timer, Window};
 use gpui_component::{
@@ -109,6 +110,22 @@ pub(crate) struct ToastState {
     pub(crate) kind: ToastKind,
 }
 
+/// 设置弹窗内“软件更新”区域的状态。
+#[derive(Debug, Clone)]
+pub(crate) enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(UpdateInfo),
+    Downloading { written: u64, total: Option<u64> },
+    Error(String),
+}
+
+enum UpdateEvent {
+    Progress(u64, Option<u64>),
+    Finished(Result<std::path::PathBuf, String>),
+}
+
 pub(crate) struct ImageToolApp {
     pub(crate) mode: ModeKey,
     pub(crate) paths: Vec<String>,
@@ -145,6 +162,7 @@ pub(crate) struct ImageToolApp {
     pub(crate) show_confirm: bool,
     pub(crate) confirm_message: String,
     pub(crate) show_settings: bool,
+    pub(crate) update_state: UpdateState,
     pub(crate) toast: Option<ToastState>,
     toast_seq: u64,
 
@@ -273,6 +291,7 @@ impl ImageToolApp {
             show_confirm: false,
             confirm_message: String::new(),
             show_settings: false,
+            update_state: UpdateState::Idle,
             toast: None,
             toast_seq: 0,
             _subscriptions: subscriptions,
@@ -618,6 +637,127 @@ impl ImageToolApp {
                         }
                         cx.notify();
                     });
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn check_update(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.update_state,
+            UpdateState::Checking | UpdateState::Downloading { .. }
+        ) {
+            return;
+        }
+
+        self.update_state = UpdateState::Checking;
+        cx.notify();
+
+        cx.spawn(async move |weak, async_cx| {
+            let (tx, mut rx) = mpsc::unbounded::<Result<Option<UpdateInfo>, String>>();
+            std::thread::spawn(move || {
+                let _ = tx.unbounded_send(update::check(ImageToolApp::version()));
+            });
+
+            if let Some(result) = rx.next().await {
+                if let Some(entity) = weak.upgrade() {
+                    let _ = async_cx.update_entity(&entity, |app, cx| {
+                        match result {
+                            Ok(Some(info)) => {
+                                app.show_toast(
+                                    format!("发现新版本 v{}", info.version),
+                                    ToastKind::Default,
+                                    cx,
+                                );
+                                app.update_state = UpdateState::Available(info);
+                            }
+                            Ok(None) => {
+                                app.update_state = UpdateState::UpToDate;
+                                app.show_toast(
+                                    format!("已是最新版本（v{}）", ImageToolApp::version()),
+                                    ToastKind::Success,
+                                    cx,
+                                );
+                            }
+                            Err(error) => {
+                                app.update_state = UpdateState::Error(error.clone());
+                                app.show_toast(
+                                    format!("检查更新失败：{error}"),
+                                    ToastKind::Error,
+                                    cx,
+                                );
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
+        let (asset_url, release_url) = match &self.update_state {
+            UpdateState::Available(info) => (info.asset_url.clone(), info.release_url.clone()),
+            _ => return,
+        };
+
+        let Some(url) = asset_url else {
+            cx.open_url(&release_url);
+            return;
+        };
+
+        self.update_state = UpdateState::Downloading {
+            written: 0,
+            total: None,
+        };
+        cx.notify();
+
+        cx.spawn(async move |weak, async_cx| {
+            let (tx, mut rx) = mpsc::unbounded::<UpdateEvent>();
+            std::thread::spawn(move || {
+                let progress_tx = tx.clone();
+                let result = update::download_installer(&url, move |written, total| {
+                    let _ = progress_tx.unbounded_send(UpdateEvent::Progress(written, total));
+                });
+                let _ = tx.unbounded_send(UpdateEvent::Finished(result));
+            });
+
+            while let Some(event) = rx.next().await {
+                match event {
+                    UpdateEvent::Progress(written, total) => {
+                        if let Some(entity) = weak.upgrade() {
+                            let _ = async_cx.update_entity(&entity, |app, cx| {
+                                app.update_state = UpdateState::Downloading { written, total };
+                                cx.notify();
+                            });
+                        }
+                    }
+                    UpdateEvent::Finished(result) => {
+                        if let Some(entity) = weak.upgrade() {
+                            let _ = async_cx.update_entity(&entity, |app, cx| {
+                                match result {
+                                    Ok(path) => match update::launch_installer(&path) {
+                                        Ok(()) => cx.quit(),
+                                        Err(error) => {
+                                            app.update_state = UpdateState::Error(error.clone());
+                                            app.show_toast(error, ToastKind::Error, cx);
+                                        }
+                                    },
+                                    Err(error) => {
+                                        app.update_state = UpdateState::Error(error.clone());
+                                        app.show_toast(
+                                            format!("下载更新失败：{error}"),
+                                            ToastKind::Error,
+                                            cx,
+                                        );
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        }
+                    }
                 }
             }
         })
