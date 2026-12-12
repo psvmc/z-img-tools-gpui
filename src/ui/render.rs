@@ -1,6 +1,6 @@
 use crate::app::ImageToolApp;
 use crate::ui::{dialogs, file_queue, sidebar, theme, toast};
-use gpui::{Context, IntoElement, Render, Window, div, prelude::*};
+use gpui::{Context, IntoElement, MouseButton, Render, Window, div, prelude::*};
 
 impl Render for ImageToolApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -28,6 +28,24 @@ impl Render for ImageToolApp {
             .text_color(theme::text_primary())
             .font_family("Microsoft YaHei UI")
             .child(body);
+
+        if self.icon_target_open {
+            root = root.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.icon_target_open = false;
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
 
         if let Some(confirm) = confirm {
             root = root.child(confirm);

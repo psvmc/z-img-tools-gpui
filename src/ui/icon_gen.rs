@@ -1,12 +1,62 @@
 use crate::app::ImageToolApp;
+use crate::backend::IconGenTarget;
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{
+    Context, Corner, FontWeight, IntoElement, MouseButton, anchored, deferred, div, point,
+    prelude::*, px,
+};
 use gpui_component::{
     Disableable, Icon, Sizable,
-    button::{Button, ButtonVariants as _},
-    dropdown::Dropdown,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
 };
+
+fn target_menu_item(
+    current: IconGenTarget,
+    target: IconGenTarget,
+    cx: &mut Context<ImageToolApp>,
+) -> gpui::AnyElement {
+    let selected = target == current;
+    div()
+        .id(target.label())
+        .h(px(28.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .text_color(theme::text_primary())
+        .when(selected, |this| this.bg(theme::menu_tint()))
+        .when(!selected, |this| {
+            this.hover(|this| this.bg(theme::menu_tint().alpha(0.55)))
+        })
+        .child(
+            div()
+                .w(px(14.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(selected.then(|| {
+                    Icon::empty()
+                        .path("icons/check.svg")
+                        .size(px(12.))
+                        .text_color(theme::accent())
+                })),
+        )
+        .child(div().min_w_0().truncate().child(target.label()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.icon_target = target;
+                this.icon_target_open = false;
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
 
 fn path_row(label: &'static str, value: impl IntoElement, empty: bool) -> impl IntoElement {
     div()
@@ -212,27 +262,88 @@ pub(crate) fn render_icon_gen(
                                         .text_color(theme::text_secondary())
                                         .child("目标平台"),
                                 )
-                                .child(
+                                .child({
+                                    let current = app.icon_target;
                                     div()
-                                        .w(px(164.))
-                                        .when(app.is_generating, |this| this.opacity(0.5))
+                                        .relative()
                                         .child(
-                                            Dropdown::new(&app.icon_target_dropdown)
+                                            Button::new("icon_target")
                                                 .border(theme::hairline())
-                                                .border_color(theme::accent())
-                                                .bg(theme::accent())
+                                                .bg(theme::accent().alpha(0.08))
                                                 .rounded(px(8.))
                                                 .shadow_none()
-                                                .text_color(gpui::white())
-                                                .icon(
-                                                    Icon::empty()
-                                                        .path("icons/chevron-down-white.svg"),
-                                                )
                                                 .cursor_pointer()
                                                 .small()
-                                                .disabled(app.is_generating),
-                                        ),
-                                ),
+                                                .h(px(28.))
+                                                .w(px(164.))
+                                                .custom(
+                                                    ButtonCustomVariant::new(cx)
+                                                        .color(theme::accent().alpha(0.08))
+                                                        .foreground(theme::text_primary())
+                                                        .border(theme::accent())
+                                                        .hover(theme::accent().alpha(0.16))
+                                                        .active(theme::accent().alpha(0.24)),
+                                                )
+                                                .disabled(app.is_generating)
+                                                .child(
+                                                    div()
+                                                        .w(px(140.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap(px(6.))
+                                                        .child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .truncate()
+                                                                .text_size(px(13.))
+                                                                .child(current.label()),
+                                                        )
+                                                        .child(
+                                                            Icon::empty()
+                                                                .path("icons/chevron-down.svg")
+                                                                .size(px(14.))
+                                                                .text_color(theme::accent()),
+                                                        ),
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.icon_target_open = true;
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .when(app.icon_target_open && !app.is_generating, |this| {
+                                            this.child(
+                                                deferred(
+                                                    anchored()
+                                                        .anchor(Corner::TopLeft)
+                                                        .offset(point(px(0.), px(4.)))
+                                                        .child(
+                                                            div()
+                                                                .min_w(px(164.))
+                                                                .p(px(4.))
+                                                                .flex()
+                                                                .flex_col()
+                                                                .gap(px(2.))
+                                                                .bg(theme::card())
+                                                                .border(theme::hairline())
+                                                                .border_color(theme::border())
+                                                                .rounded(px(10.))
+                                                                .shadow_lg()
+                                                                .children(
+                                                                    IconGenTarget::ALL
+                                                                        .into_iter()
+                                                                        .map(|target| {
+                                                                            target_menu_item(
+                                                                                current, target, cx,
+                                                                            )
+                                                                        }),
+                                                                ),
+                                                        ),
+                                                )
+                                                .with_priority(1),
+                                            )
+                                        })
+                                }),
                         )
                         .child(div().flex_1())
                         .child(

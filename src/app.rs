@@ -5,10 +5,8 @@ use crate::backend::{
 use crate::update::{self, UpdateInfo};
 use crate::utils::snap_quality_60_100;
 use futures::{channel::mpsc, stream::StreamExt};
-use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Timer, Window};
+use gpui::{AppContext as _, Context, Entity, Subscription, Timer, Window};
 use gpui_component::{
-    IndexPath,
-    dropdown::{DropdownEvent, DropdownState},
     input::{InputEvent, InputState},
     slider::{SliderEvent, SliderState},
 };
@@ -168,7 +166,7 @@ pub(crate) struct ImageToolApp {
     pub(crate) icon_source_size: Option<u64>,
     pub(crate) icon_output_dir: Option<String>,
     pub(crate) icon_target: IconGenTarget,
-    pub(crate) icon_target_dropdown: Entity<DropdownState<Vec<SharedString>>>,
+    pub(crate) icon_target_open: bool,
     pub(crate) icon_results: Vec<IconGenResult>,
     pub(crate) is_generating: bool,
 
@@ -218,13 +216,6 @@ impl ImageToolApp {
                 .step(5.0)
                 .default_value((snap_quality_60_100(config.webp_quality) as i32 - 60) as f32)
         });
-
-        let target_items: Vec<SharedString> = IconGenTarget::ALL
-            .iter()
-            .map(|target| SharedString::from(target.label()))
-            .collect();
-        let icon_target_dropdown =
-            cx.new(|cx| DropdownState::new(target_items, Some(IndexPath::new(0)), window, cx));
 
         let mut subscriptions = Vec::new();
 
@@ -284,16 +275,6 @@ impl ImageToolApp {
             }),
         );
 
-        subscriptions.push(cx.subscribe(
-            &icon_target_dropdown,
-            |this, _, event: &DropdownEvent<Vec<SharedString>>, cx| {
-                if let DropdownEvent::Confirm(Some(value)) = event {
-                    this.icon_target = IconGenTarget::from_label(value.as_ref());
-                    cx.notify();
-                }
-            },
-        ));
-
         Self {
             mode: ModeKey::parse(&config.mode),
             paths: Vec::new(),
@@ -322,7 +303,7 @@ impl ImageToolApp {
             icon_source_size: None,
             icon_output_dir: None,
             icon_target: IconGenTarget::Web,
-            icon_target_dropdown,
+            icon_target_open: false,
             icon_results: Vec::new(),
             is_generating: false,
             show_confirm: false,

@@ -113,18 +113,6 @@ impl IconGenTarget {
             Self::ChromePlugin => "ChromePlugin",
         }
     }
-
-    pub fn from_label(label: &str) -> Self {
-        match label {
-            "Android" => Self::Android,
-            "Tauri" => Self::Tauri,
-            "Wails" => Self::Wails,
-            "Electron" => Self::Electron,
-            "Flutter" => Self::Flutter,
-            "ChromePlugin" => Self::ChromePlugin,
-            _ => Self::Web,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
