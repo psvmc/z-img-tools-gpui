@@ -107,7 +107,7 @@ jobs:
           $out = Join-Path $pwd "dist\z-img-tools-gpui-amd64-installer.exe"
           & (Join-Path $nsis "makensis.exe") -V2 `
             "-DAPP_VERSION=$version" `
-            "-DAPP_EXE=$((Resolve-Path 'target/release/z-img-tools-gpui.exe').Path)" `
+            "-DAPP_EXE=$((Resolve-Path 'target/release/ZImgTools.exe').Path)" `
             "-DOUT_FILE=$out" `
             "build/windows/installer.nsi"
           if ($LASTEXITCODE -ne 0) { throw "NSIS 构建失败" }
@@ -124,12 +124,12 @@ jobs:
           rm -rf dist
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           lipo -create \
-            -output "$APP/Contents/MacOS/z-img-tools-gpui" \
-            target/aarch64-apple-darwin/release/z-img-tools-gpui \
-            target/x86_64-apple-darwin/release/z-img-tools-gpui
+            -output "$APP/Contents/MacOS/ZImgTools" \
+            target/aarch64-apple-darwin/release/ZImgTools \
+            target/x86_64-apple-darwin/release/ZImgTools
           sed "s/__VERSION__/${VERSION}/g" build/macos/Info.plist > "$APP/Contents/Info.plist"
           cp icons/icon.icns "$APP/Contents/Resources/z-img-tools-gpui.icns"
-          chmod +x "$APP/Contents/MacOS/z-img-tools-gpui"
+          chmod +x "$APP/Contents/MacOS/ZImgTools"
           codesign --force --deep --sign - "$APP"
           ditto -c -k --keepParent "$APP" "dist/z-img-tools-gpui-macos-universal.zip"
           ls -l dist

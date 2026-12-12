@@ -9,7 +9,7 @@
   <key>CFBundleIdentifier</key>
   <string>com.psvmc.z-img-tools-gpui</string>
   <key>CFBundleExecutable</key>
-  <string>z-img-tools-gpui</string>
+  <string>ZImgTools</string>
   <key>CFBundleIconFile</key>
   <string>z-img-tools-gpui.icns</string>
   <key>CFBundlePackageType</key>

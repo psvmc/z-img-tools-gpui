@@ -3,6 +3,10 @@ name = "z-img-tools-gpui"
 version = "0.1.5"
 edition = "2024"
 
+[[bin]]
+name = "ZImgTools"
+path = "src/main.rs"
+
 [dependencies]
 futures = "0.3"
 gpui = "0.2.2"

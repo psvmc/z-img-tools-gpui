@@ -10,13 +10,13 @@
   !define APP_VERSION "0.0.0"
 !endif
 !ifndef APP_EXE
-  !define APP_EXE "..\..\target\release\z-img-tools-gpui.exe"
+  !define APP_EXE "..\..\target\release\ZImgTools.exe"
 !endif
 !ifndef OUT_FILE
   !define OUT_FILE "..\..\dist\z-img-tools-gpui-amd64-installer.exe"
 !endif
 
-!define APP_EXE_NAME "z-img-tools-gpui.exe"
+!define APP_EXE_NAME "ZImgTools.exe"
 !define INSTALL_KEY "Software\z-img-tools-gpui"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\z-img-tools-gpui"
 
@@ -69,6 +69,8 @@ FunctionEnd
 Section "Install"
   SetOutPath "$INSTDIR"
   File "${APP_EXE}"
+  ; 覆盖安装时清理更名前的旧可执行文件
+  Delete "$INSTDIR\z-img-tools-gpui.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
@@ -90,6 +92,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\${APP_EXE_NAME}"
+  Delete "$INSTDIR\z-img-tools-gpui.exe"
   Delete "$INSTDIR\uninstall.exe"
 
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
