@@ -4,7 +4,7 @@ use crate::update::UpdateInfo;
 use crate::utils::format_bytes_u64;
 use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, relative};
 use gpui_component::{
-    Disableable, Icon,
+    Disableable, Icon, Sizable,
     button::{Button, ButtonVariants as _},
 };
 
@@ -246,47 +246,24 @@ fn render_update_area(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) ->
             render_update_downloading(written, total).into_any_element()
         }
         other => {
-            let (message, color, checking) = match other {
+            let (message, color) = match other {
                 UpdateState::Checking => (
                     "正在从 GitHub 检查更新…".to_string(),
                     theme::text_secondary(),
-                    true,
                 ),
-                UpdateState::UpToDate => ("已是最新版本。".to_string(), theme::success(), false),
-                UpdateState::Error(error) => (error, theme::danger(), false),
+                UpdateState::UpToDate => ("已是最新版本。".to_string(), theme::success()),
+                UpdateState::Error(error) => (error, theme::danger()),
                 _ => (
                     "从 GitHub 获取最新版本并下载安装。".to_string(),
                     theme::text_muted(),
-                    false,
                 ),
             };
 
             div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(18.))
-                        .text_color(color)
-                        .child(message),
-                )
-                .child(
-                    Button::new("check_update")
-                        .border(theme::hairline())
-                        .cursor_pointer()
-                        .primary()
-                        .w_full()
-                        .h(px(36.))
-                        .label(if checking {
-                            "正在检查更新…"
-                        } else {
-                            "检查更新"
-                        })
-                        .disabled(checking)
-                        .on_click(cx.listener(|this, _, _, cx| this.check_update(cx))),
-                )
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(color)
+                .child(message)
                 .into_any_element()
         }
     }
@@ -296,6 +273,12 @@ pub(crate) fn render_settings(
     app: &mut ImageToolApp,
     cx: &mut Context<ImageToolApp>,
 ) -> impl IntoElement {
+    let checking = matches!(&app.update_state, UpdateState::Checking);
+    let show_check = !matches!(
+        &app.update_state,
+        UpdateState::Available(_) | UpdateState::Downloading { .. }
+    );
+
     div()
         .absolute()
         .top_0()
@@ -370,27 +353,53 @@ pub(crate) fn render_settings(
                             div()
                                 .flex()
                                 .items_center()
-                                .justify_between()
-                                .gap(px(12.))
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded(px(8.))
-                                .bg(theme::input_bg())
-                                .border(theme::hairline())
-                                .border_color(theme::border().alpha(0.75))
+                                .gap(px(10.))
                                 .child(
                                     div()
-                                        .text_size(px(12.))
-                                        .text_color(theme::text_secondary())
-                                        .child("当前版本"),
+                                        .flex_1()
+                                        .h(px(28.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(12.))
+                                        .px(px(10.))
+                                        .rounded(px(8.))
+                                        .bg(theme::input_bg())
+                                        .border(theme::hairline())
+                                        .border_color(theme::border().alpha(0.75))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(theme::text_secondary())
+                                                .child("当前版本"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme::text_primary())
+                                                .child(format!("v{}", ImageToolApp::version())),
+                                        ),
                                 )
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::text_primary())
-                                        .child(format!("v{}", ImageToolApp::version())),
-                                ),
+                                .when(show_check, |this| {
+                                    this.child(
+                                        Button::new("check_update")
+                                            .border(theme::hairline())
+                                            .cursor_pointer()
+                                            .primary()
+                                            .small()
+                                            .h(px(28.))
+                                            .label(if checking {
+                                                "检查中…"
+                                            } else {
+                                                "检查更新"
+                                            })
+                                            .disabled(checking)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.check_update(cx)
+                                            })),
+                                    )
+                                }),
                         )
                         .child(render_update_area(app, cx))
                         .child(
