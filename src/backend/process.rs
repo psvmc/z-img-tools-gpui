@@ -1,11 +1,12 @@
+use super::convert::convert_image;
 use super::jpeg::compress_jpeg;
 use super::png_opt::compress_png_lossless;
 use super::resize::resize_image_only_shrink;
+use super::scale::scale_image;
 use super::types::{
     BatchRequest, CompressMode, FileProcessResult, ImageOpError, cancel_reset, dest_path,
     extension_lower, is_cancelled,
 };
-use super::webp::encode_webp;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,8 +26,9 @@ fn rename_tag(mode: &CompressMode, rename: bool) -> &'static str {
     match mode {
         CompressMode::PngLossless { .. } => "_pngopt",
         CompressMode::Jpeg { .. } => "_jpg",
-        CompressMode::Webp { .. } => "_webp",
         CompressMode::Resize { .. } => "_resize",
+        CompressMode::Scale { .. } => "_scale",
+        CompressMode::Convert { .. } => "_convert",
     }
 }
 
@@ -36,11 +38,12 @@ fn process_one(
     mode: &CompressMode,
     out_dir: Option<&Path>,
     tag: &str,
+    strip_metadata: bool,
 ) -> Result<(u64, u64, PathBuf), ImageOpError> {
     match mode {
         CompressMode::PngLossless { level } => {
             let out = dest_path(path, out_dir, "png", tag);
-            let (original, output) = compress_png_lossless(path, &out, *level)?;
+            let (original, output) = compress_png_lossless(path, &out, *level, strip_metadata)?;
             Ok((original, output, out))
         }
         CompressMode::Jpeg { quality } => {
@@ -48,15 +51,33 @@ fn process_one(
             let (original, output) = compress_jpeg(path, &out, *quality)?;
             Ok((original, output, out))
         }
-        CompressMode::Webp { quality, lossless } => {
-            let out = dest_path(path, out_dir, "webp", tag);
-            let (original, output) = encode_webp(path, &out, *quality, *lossless)?;
-            Ok((original, output, out))
-        }
         CompressMode::Resize { width, height } => {
             let ext = extension_lower(path).unwrap_or_else(|| "png".to_string());
             let out = dest_path(path, out_dir, &ext, tag);
-            let (original, output) = resize_image_only_shrink(path, &out, *width, *height)?;
+            let (original, output) =
+                resize_image_only_shrink(path, &out, *width, *height, strip_metadata)?;
+            Ok((original, output, out))
+        }
+        CompressMode::Scale {
+            mode,
+            width,
+            height,
+            percent,
+            upscale,
+        } => {
+            let ext = extension_lower(path).unwrap_or_else(|| "png".to_string());
+            let out = dest_path(path, out_dir, &ext, tag);
+            let (original, output) =
+                scale_image(path, &out, *mode, *width, *height, *percent, *upscale)?;
+            Ok((original, output, out))
+        }
+        CompressMode::Convert {
+            target,
+            quality,
+            lossless,
+        } => {
+            let out = dest_path(path, out_dir, target.as_str(), tag);
+            let (original, output) = convert_image(path, &out, *target, *quality, *lossless)?;
             Ok((original, output, out))
         }
     }
@@ -81,6 +102,7 @@ pub fn process_batch(
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf);
     let tag = rename_tag(&req.mode, req.rename);
+    let strip_metadata = req.strip_metadata;
     let paths = req.paths;
     let mode = req.mode;
 
@@ -112,7 +134,13 @@ pub fn process_batch(
                         result: None,
                     });
 
-                    let result = match process_one(Path::new(path), &mode, out_dir.as_deref(), tag) {
+                    let result = match process_one(
+                        Path::new(path),
+                        &mode,
+                        out_dir.as_deref(),
+                        tag,
+                        strip_metadata,
+                    ) {
                         Ok((original_bytes, output_bytes, output_path)) => FileProcessResult {
                             path: path.clone(),
                             success: true,

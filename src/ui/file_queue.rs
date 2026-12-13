@@ -1,11 +1,12 @@
 use crate::app::{FileStatus, ImageToolApp, ModeKey};
-use crate::ui::theme;
+use crate::ui::{sidebar::render_params_action, theme};
 use crate::utils::{format_bytes_u64, short_name};
 use gpui::{
-    Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px, uniform_list,
+    Context, Entity, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px, relative,
+    uniform_list,
 };
 use gpui_component::{
-    Disableable, Icon,
+    Disableable, Icon, Sizable,
     button::{Button, ButtonVariants as _},
 };
 use std::sync::Arc;
@@ -75,6 +76,12 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
     let is_processing = app.is_processing;
     let is_stopping = app.is_stopping;
     let is_empty = app.paths.is_empty();
+    let summary = app.last_summary;
+    let progress = if app.total > 0 {
+        (app.completed as f32 / app.total as f32).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
 
     div()
         .flex()
@@ -139,6 +146,8 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .on_click(cx.listener(|this, _, _, cx| this.pick_output_dir(cx))),
                 )
                 .child(div().flex_1())
+                .child(render_params_action(cx))
+                .child(action_divider())
                 .child(
                     Button::new("run_or_stop")
                         .border(theme::hairline())
@@ -174,12 +183,74 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .outline()
                         .icon(Icon::empty().path("icons/trash.svg"))
                         .label("清空")
-                        .on_click(cx.listener(|this, _, _, cx| this.clear_all(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.request_clear(cx))),
                 ),
         )
+        .when(is_processing, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(theme::input_bg())
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(progress))
+                            .rounded_full()
+                            .bg(theme::accent()),
+                    ),
+            )
+        })
+        .when_some(summary, |this, (original, output, success)| {
+            let saved = if original > 0 {
+                ((1.0 - output as f64 / original as f64) * 100.0).max(0.0)
+            } else {
+                0.0
+            };
+            this.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .w_full()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(10.))
+                    .border(theme::hairline())
+                    .border_color(theme::success().alpha(0.35))
+                    .bg(theme::success().alpha(0.08))
+                    .text_size(px(12.))
+                    .text_color(theme::text_secondary())
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::success())
+                            .child(format!("处理完成：{success} 个成功")),
+                    )
+                    .child(format!(
+                        "{} → {}（节省 {:.0}%）",
+                        format_bytes_u64(original),
+                        format_bytes_u64(output),
+                        saved
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("open_output_dir")
+                            .border(theme::hairline())
+                            .cursor_pointer()
+                            .ghost()
+                            .small()
+                            .icon(Icon::empty().path("icons/folder.svg"))
+                            .label("打开输出目录")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_output_dir(cx))),
+                    ),
+            )
+        })
 }
 
-fn render_empty() -> impl IntoElement {
+pub(crate) fn render_empty(message: &str) -> impl IntoElement {
     div()
         .w_full()
         .h_full()
@@ -207,13 +278,47 @@ fn render_empty() -> impl IntoElement {
             div()
                 .text_size(px(13.))
                 .text_color(theme::text_muted())
-                .child("点击“选择图片”或拖拽文件到此处"),
+                .child(message.to_string()),
         )
+}
+
+/// 底部状态栏，各模式共用：左侧状态点与文案，右侧统计。
+pub(crate) fn render_status_bar(
+    app: &ImageToolApp,
+    active: bool,
+    right_text: String,
+) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .h(px(34.))
+        .px(px(16.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .bg(theme::surface_alt())
+        .border_t(theme::hairline())
+        .border_color(theme::border())
+        .text_size(px(12.))
+        .text_color(theme::text_muted())
+        .child(
+            div()
+                .size(px(6.))
+                .rounded_full()
+                .bg(if active {
+                    theme::success()
+                } else {
+                    theme::text_muted().alpha(0.45)
+                }),
+        )
+        .child(div().child(app.status_text.clone()))
+        .child(div().flex_1())
+        .child(right_text)
 }
 
 /// 队列中一行的展示数据快照，供虚拟列表按需渲染。
 #[derive(Clone)]
 struct QueueRow {
+    path: String,
     name: String,
     status: FileStatus,
     source_size: Option<u64>,
@@ -222,7 +327,12 @@ struct QueueRow {
     error: Option<String>,
 }
 
-fn render_file_row(index: usize, row: QueueRow) -> impl IntoElement {
+fn render_file_row(
+    index: usize,
+    row: QueueRow,
+    processing: bool,
+    entity: Entity<ImageToolApp>,
+) -> impl IntoElement {
     let (badge_bg, badge_fg) = status_colors(row.status);
     let source_size = format_opt(row.source_size);
     let target_name = if row.status == FileStatus::Success {
@@ -352,6 +462,66 @@ fn render_file_row(index: usize, row: QueueRow) -> impl IntoElement {
                 .text_color(badge_fg)
                 .child(row.status.label()),
         )
+        .when(!processing, |this| {
+            let remove_path = row.path.clone();
+            let retry_path = row.path.clone();
+            let retry_entity = entity.clone();
+            let remove_entity = entity.clone();
+            let failed = row.status == FileStatus::Error;
+            this.child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(4.))
+                    .when(failed, |this| {
+                        this.child(
+                            div()
+                                .id(("retry", index))
+                                .size(px(24.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .hover(|style| style.bg(theme::accent_soft()))
+                                .child(
+                                    Icon::empty()
+                                        .path("icons/bolt.svg")
+                                        .size(px(14.))
+                                        .text_color(theme::accent()),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    retry_entity.update(cx, |this, cx| {
+                                        this.retry_path(retry_path.clone(), cx)
+                                    });
+                                }),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(("remove", index))
+                            .size(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(theme::danger_soft()))
+                            .child(
+                                Icon::empty()
+                                    .path("icons/x.svg")
+                                    .size(px(14.))
+                                    .text_color(theme::text_muted()),
+                            )
+                            .on_click(move |_, _, cx| {
+                                remove_entity.update(cx, |this, cx| {
+                                    this.remove_path(remove_path.clone(), cx)
+                                });
+                            }),
+                    ),
+            )
+        })
 }
 
 pub(crate) fn render_main(
@@ -360,6 +530,9 @@ pub(crate) fn render_main(
 ) -> impl IntoElement {
     if app.mode == ModeKey::IconGen {
         return crate::ui::icon_gen::render_icon_gen(app, cx).into_any_element();
+    }
+    if app.mode == ModeKey::Crop {
+        return crate::ui::crop::render_crop(app, cx).into_any_element();
     }
 
     let is_empty = app.paths.is_empty();
@@ -374,6 +547,7 @@ pub(crate) fn render_main(
                     .unwrap_or(FileStatus::Pending);
                 let info = app.file_info.get(path);
                 QueueRow {
+                    path: path.clone(),
                     name: short_name(path),
                     status,
                     source_size: info.and_then(|info| info.source_size),
@@ -412,7 +586,7 @@ pub(crate) fn render_main(
                         .rounded(px(12.))
                         .border(theme::hairline())
                         .border_color(theme::border().alpha(0.9))
-                        .bg(theme::surface())
+                        .bg(theme::card())
                         .drag_over::<ExternalPaths>(|style, _, _, _| {
                             style
                                 .border_color(theme::accent())
@@ -429,17 +603,24 @@ pub(crate) fn render_main(
                             },
                         ))
                         .child(if is_empty {
-                            render_empty().into_any_element()
+                            render_empty("点击“选择图片”或拖拽文件到此处").into_any_element()
                         } else {
                             let list_rows = rows.clone();
                             let count = rows.len();
+                            let processing = app.is_processing;
+                            let entity = cx.entity().clone();
                             uniform_list("file_rows", count, move |range, _window, _cx| {
                                 range
                                     .map(|index| {
                                         div()
                                             .h(px(72.))
                                             .pb(px(10.))
-                                            .child(render_file_row(index, list_rows[index].clone()))
+                                            .child(render_file_row(
+                                                index,
+                                                list_rows[index].clone(),
+                                                processing,
+                                                entity.clone(),
+                                            ))
                                             .into_any_element()
                                     })
                                     .collect::<Vec<_>>()
@@ -450,27 +631,6 @@ pub(crate) fn render_main(
                         }),
                 ),
         )
-        .child(
-            div()
-                .flex_shrink_0()
-                .h(px(34.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .bg(theme::surface_alt())
-                .border_t(theme::hairline())
-                .border_color(theme::border())
-                .text_size(px(12.))
-                .text_color(theme::text_muted())
-                .child(div().size(px(6.)).rounded_full().bg(if app.is_processing {
-                    theme::success()
-                } else {
-                    theme::text_muted().alpha(0.45)
-                }))
-                .child(div().child(app.status_text.clone()))
-                .child(div().flex_1())
-                .child(format!("{} 个文件", app.paths.len())),
-        )
+        .child(render_status_bar(app, app.is_processing, format!("{} 个文件", app.paths.len())))
         .into_any_element()
 }

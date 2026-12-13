@@ -8,8 +8,8 @@ maintainer: psvmc <183518918@qq.com>
 vendor: psvmc
 homepage: https://github.com/psvmc/z-img-tools-gpui
 description: |
-  图片压缩转换工具，支持 PNG 无损压缩、JPG 压缩、转 WebP、
-  等比缩放与图标生成。
+  图片压缩转换工具，支持 PNG 无损压缩、JPG 压缩、格式互转（含 WebP 无损）、
+  尺寸等比压缩与图标生成。
 contents:
   - src: ./target/release/ZImgTools
     dst: /usr/bin/ZImgTools

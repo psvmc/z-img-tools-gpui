@@ -1,13 +1,16 @@
 use super::types::{ImageOpError, is_png};
-use oxipng::{Deflater, Options, optimize_from_memory};
+use oxipng::{Deflater, Options, StripChunks, optimize_from_memory};
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-fn oxipng_options(level: u8) -> Options {
+fn oxipng_options(level: u8, strip_metadata: bool) -> Options {
     let level = level.clamp(1, 6);
     let mut o = Options::default();
     o.optimize_alpha = true;
+    if strip_metadata {
+        o.strip = StripChunks::All;
+    }
 
     let (compression, fast_eval, timeout_secs) = match level {
         1 => (1, true, 10),
@@ -28,13 +31,14 @@ pub fn compress_png_lossless(
     input: &Path,
     output: &Path,
     level: u8,
+    strip_metadata: bool,
 ) -> Result<(u64, u64), ImageOpError> {
     if !is_png(input) {
         return Err(ImageOpError::Unsupported("仅支持 PNG 无损压缩".to_string()));
     }
     let data = fs::read(input)?;
     let original = data.len() as u64;
-    let optimized = optimize_from_memory(&data, &oxipng_options(level))
+    let optimized = optimize_from_memory(&data, &oxipng_options(level, strip_metadata))
         .map_err(|e| ImageOpError::Oxipng(e.to_string()))?;
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)?;

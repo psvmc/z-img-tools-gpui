@@ -1,3 +1,4 @@
+pub mod crop;
 pub mod dialogs;
 pub mod file_queue;
 pub mod icon_gen;

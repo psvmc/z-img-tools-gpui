@@ -1,5 +1,6 @@
 use crate::app::ImageToolApp;
 use crate::backend::IconGenTarget;
+use crate::ui::file_queue::{render_empty, render_status_bar};
 use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
 use gpui::{
@@ -129,7 +130,7 @@ fn render_result_item(result: &crate::backend::IconGenResult) -> impl IntoElemen
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(4.))
                 .child(
                     div()
                         .w_full()
@@ -193,35 +194,41 @@ pub(crate) fn render_icon_gen(
         .h_full()
         .flex()
         .flex_col()
-        .gap(px(12.))
-        .p(px(16.))
         .bg(theme::main_bg())
         .child(
             div()
+                .flex_1()
+                .min_h_0()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(12.))
+                .p(px(16.))
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
-                        .min_w_0()
+                        .gap(px(10.))
                         .child(
                             div()
-                                .text_size(px(17.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme::text_primary())
-                                .child("图标生成"),
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(17.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme::text_primary())
+                                        .child("图标生成"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .line_height(px(16.))
+                                        .text_color(theme::text_muted())
+                                        .child("从 PNG 生成多尺寸图标"),
+                                ),
                         )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .text_color(theme::text_muted())
-                                .child("从 PNG 生成多尺寸图标"),
-                        ),
-                )
                 .child(
                     div()
                         .flex()
@@ -367,8 +374,8 @@ pub(crate) fn render_icon_gen(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(7.))
-                .p(px(13.))
+                .gap(px(8.))
+                .p(px(14.))
                 .rounded(px(12.))
                 .border(theme::hairline())
                 .border_color(theme::border())
@@ -439,21 +446,13 @@ pub(crate) fn render_icon_gen(
                         .min_h_0()
                         .overflow_y_scroll()
                         .child(if results.is_empty() {
-                            div()
-                                .py(px(24.))
-                                .text_center()
-                                .text_size(px(13.))
-                                .line_height(px(20.))
-                                .text_color(theme::text_muted())
-                                .child(
-                                    "尚未生成。请完成上方源文件与输出目录选择后，点击「生成图标」。",
-                                )
+                            render_empty("尚未生成。请完成上方源文件与输出目录选择后，点击「生成图标」。")
                                 .into_any_element()
                         } else {
                             div()
-                                .grid()
-                                .grid_cols(2)
-                                .gap(px(10.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.))
                                 .children(results.iter().map(|result| {
                                     render_result_item(result).into_any_element()
                                 }))
@@ -462,4 +461,10 @@ pub(crate) fn render_icon_gen(
                         .into_any_element()
                 }),
         )
+        )
+        .child(render_status_bar(
+            app,
+            app.is_generating,
+            format!("{} 个结果", results.len()),
+        ))
 }

@@ -53,13 +53,14 @@ pub fn resize_image_only_shrink(
     output: &Path,
     target_w: u32,
     target_h: u32,
+    strip_metadata: bool,
 ) -> Result<(u64, u64), ImageOpError> {
     let original = fs::metadata(input)?.len();
     let img = image::open(input)?;
     let (src_w, src_h) = img.dimensions();
     let (dst_w, dst_h) = compute_resize_dims(src_w, src_h, target_w, target_h)?;
 
-    if dst_w == src_w && dst_h == src_h {
+    if dst_w == src_w && dst_h == src_h && !strip_metadata {
         // 输出与源文件相同（无输出目录且未重命名）时无需复制，直接按原样返回。
         if input == output {
             return Ok((original, original));
@@ -150,7 +151,7 @@ mod tests {
             .unwrap();
         let before = std::fs::read(&path).unwrap();
 
-        let (original, output) = resize_image_only_shrink(&path, &path, 32, 32).unwrap();
+        let (original, output) = resize_image_only_shrink(&path, &path, 32, 32, false).unwrap();
 
         assert_eq!(original, before.len() as u64);
         assert_eq!(output, original);
@@ -167,7 +168,7 @@ mod tests {
             .save(&input)
             .unwrap();
 
-        resize_image_only_shrink(&input, &output, 40, 0).unwrap();
+        resize_image_only_shrink(&input, &output, 40, 0, false).unwrap();
 
         let resized = image::open(&output).unwrap();
         assert_eq!((resized.width(), resized.height()), (40, 20));

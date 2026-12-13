@@ -1,6 +1,6 @@
 # 图片压缩转换（ZImgTools）
 
-基于 [GPUI](https://github.com/zed-industries/zed) 的桌面图片处理工具，后端为 Rust，提供 PNG 无损压缩、JPG 压缩、转 WebP、等比缩放与多平台图标生成。可执行文件名为 **ZImgTools**，仓库名为 `z-img-tools-gpui`。
+基于 [GPUI](https://github.com/zed-industries/zed) 的桌面图片处理工具，后端为 Rust，提供 PNG 无损压缩、JPG 压缩、格式互转（含 WebP 无损）、尺寸等比压缩与多平台图标生成。可执行文件名为 **ZImgTools**，仓库名为 `z-img-tools-gpui`。
 
 ## 功能概览
 
@@ -8,8 +8,8 @@
 |------|------|
 | **PNG 无损压缩** | 使用 oxipng，可调压缩等级（1–6），画质不变 |
 | **JPG 压缩** | 可调质量（1–100），仅处理 jpg/jpeg |
-| **转为 WebP** | 可调质量或无损；支持多格式解码后输出 WebP |
-| **等比缩放** | 只缩小不放大；目标宽高可输入（其一可为 0 表示按另一边等比） |
+| **格式互转** | PNG / JPG / WebP 任意互转；目标为 WebP 时支持无损模式 |
+| **尺寸等比压缩** | 只缩小不放大；目标宽高可输入（其一可为 0 表示按另一边等比） |
 | **图标生成** | 从一张 PNG 生成多尺寸图标：Web（favicon）、Tauri、Android、Flutter、Electron、Wails、Chrome 插件，按需输出 PNG / ICO / ICNS |
 
 通用选项：
@@ -102,8 +102,8 @@ src/
 ├── backend/
 │   ├── png_opt.rs     # PNG（oxipng）
 │   ├── jpeg.rs        # JPEG 编码
-│   ├── webp.rs        # WebP 编码
-│   ├── resize.rs      # 等比缩放
+│   ├── convert.rs     # 通用格式互转（含 WebP 无损）
+│   ├── resize.rs      # 尺寸等比压缩
 │   ├── icon_gen.rs    # 多平台图标生成（PNG / ICO / ICNS）
 │   ├── scan.rs        # 目录扫描
 │   ├── process.rs     # 批量调度与进度

@@ -10,8 +10,17 @@ pub(crate) struct AppConfig {
     pub(crate) mode: String,
     pub(crate) png_level: u8,
     pub(crate) jpeg_quality: u8,
-    pub(crate) webp_quality: u8,
-    pub(crate) webp_lossless: bool,
+    pub(crate) convert_format: String,
+    pub(crate) convert_quality: u8,
+    #[serde(alias = "webp_lossless")]
+    pub(crate) convert_lossless: bool,
+    pub(crate) scale_mode: String,
+    pub(crate) scale_width: u32,
+    pub(crate) scale_height: u32,
+    pub(crate) scale_percent: u32,
+    pub(crate) scale_upscale: bool,
+    pub(crate) strip_metadata: bool,
+    pub(crate) dark_mode: bool,
     pub(crate) rename: bool,
     pub(crate) output_dir: Option<String>,
 }
@@ -22,8 +31,16 @@ impl Default for AppConfig {
             mode: "png".to_string(),
             png_level: 3,
             jpeg_quality: 90,
-            webp_quality: 90,
-            webp_lossless: false,
+            convert_format: "webp".to_string(),
+            convert_quality: 90,
+            convert_lossless: false,
+            scale_mode: "fit".to_string(),
+            scale_width: 1280,
+            scale_height: 0,
+            scale_percent: 150,
+            scale_upscale: true,
+            strip_metadata: true,
+            dark_mode: false,
             rename: false,
             output_dir: None,
         }
@@ -94,23 +111,51 @@ mod tests {
     fn roundtrip_settings() {
         let base = temp_base("roundtrip");
         let config = AppConfig {
-            mode: "webp".to_string(),
+            mode: "convert".to_string(),
             png_level: 5,
             jpeg_quality: 80,
-            webp_quality: 70,
-            webp_lossless: true,
+            convert_format: "png".to_string(),
+            convert_quality: 85,
+            convert_lossless: true,
+            scale_mode: "stretch".to_string(),
+            scale_width: 800,
+            scale_height: 600,
+            scale_percent: 200,
+            scale_upscale: false,
+            strip_metadata: false,
+            dark_mode: true,
             rename: true,
             output_dir: Some("D:\\out".to_string()),
         };
         save_to(&base, &config);
         let loaded = load_from(&base);
-        assert_eq!(loaded.mode, "webp");
+        assert_eq!(loaded.mode, "convert");
         assert_eq!(loaded.png_level, 5);
         assert_eq!(loaded.jpeg_quality, 80);
-        assert_eq!(loaded.webp_quality, 70);
-        assert!(loaded.webp_lossless);
+        assert_eq!(loaded.convert_format, "png");
+        assert_eq!(loaded.convert_quality, 85);
+        assert!(loaded.convert_lossless);
+        assert_eq!(loaded.scale_mode, "stretch");
+        assert_eq!(loaded.scale_width, 800);
+        assert_eq!(loaded.scale_height, 600);
+        assert_eq!(loaded.scale_percent, 200);
+        assert!(!loaded.scale_upscale);
+        assert!(!loaded.strip_metadata);
+        assert!(loaded.dark_mode);
         assert!(loaded.rename);
         assert_eq!(loaded.output_dir.as_deref(), Some("D:\\out"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_webp_lossless_maps_to_convert_lossless() {
+        let base = temp_base("legacy-webp");
+        let dir = base.join("z-img-tools-gpui");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"webp_lossless":true}"#).unwrap();
+        let loaded = load_from(&base);
+        assert!(loaded.convert_lossless);
+        assert_eq!(loaded.convert_format, "webp");
         let _ = std::fs::remove_dir_all(&base);
     }
 

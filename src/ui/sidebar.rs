@@ -1,9 +1,12 @@
 use crate::app::{ImageToolApp, ModeKey};
+use crate::backend::{ConvertFormat, ScaleMode};
 use crate::ui::theme;
 use crate::utils::png_level_hint;
 use gpui::{BoxShadow, Context, FontWeight, IntoElement, div, point, prelude::*, px};
 use gpui_component::{
-    Disableable, Icon, Sizable, input::TextInput, slider::Slider, switch::Switch,
+    Disableable, Icon, Sizable,
+    button::{Button, ButtonVariants as _},
+    input::TextInput, slider::Slider, switch::Switch,
 };
 
 const PNG_LEVEL_SHORT: [&str; 6] = ["快速", "较快", "标准", "较强", "强力", "极限"];
@@ -29,6 +32,23 @@ fn section_label(text: &'static str) -> impl IntoElement {
         )
 }
 
+/// 右侧工具栏中的参数设置入口。
+pub(crate) fn render_params_action(cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    Button::new("open_params")
+        .border(theme::hairline())
+        .border_color(theme::accent().alpha(0.32))
+        .cursor_pointer()
+        .ghost()
+        .rounded(px(999.))
+        .bg(theme::accent().alpha(0.08))
+        .text_color(theme::accent())
+        .label("参数")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.show_params = true;
+            cx.notify();
+        }))
+}
+
 fn mode_card(
     app: &ImageToolApp,
     mode: ModeKey,
@@ -42,7 +62,7 @@ fn mode_card(
         .flex()
         .items_center()
         .gap(px(12.))
-        .p(px(11.))
+        .p(px(12.))
         .rounded(px(12.))
         .border(theme::hairline())
         .border_color(if active {
@@ -111,7 +131,7 @@ fn mode_card(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(3.))
+                .gap(px(4.))
                 .min_w_0()
                 .child(
                     div()
@@ -161,7 +181,7 @@ fn slider_row(
                 .min_w(px(46.))
                 .flex()
                 .justify_center()
-                .px(px(7.))
+                .px(px(8.))
                 .py(px(2.))
                 .rounded(px(6.))
                 .bg(theme::accent().alpha(0.1))
@@ -180,32 +200,32 @@ fn hint(text: impl IntoElement) -> impl IntoElement {
         .child(text)
 }
 
-pub(crate) fn render_sidebar(
+/// 当前模式参数设置面板，供「参数设置」弹窗复用。
+pub(crate) fn render_params_panel(
     app: &mut ImageToolApp,
     cx: &mut Context<ImageToolApp>,
 ) -> impl IntoElement {
     let mode = app.mode;
     let png_slider = app.png_slider.clone();
     let jpeg_slider = app.jpeg_slider.clone();
-    let webp_slider = app.webp_slider.clone();
+    let convert_slider = app.convert_slider.clone();
+    let scale_w_input = app.scale_w_input.clone();
+    let scale_h_input = app.scale_h_input.clone();
+    let scale_percent_input = app.scale_percent_input.clone();
     let resize_w_input = app.resize_w_input.clone();
     let resize_h_input = app.resize_h_input.clone();
 
-    let controls = div()
+    div()
         .flex()
         .flex_col()
         .gap(px(12.))
-        .p(px(14.))
-        .border_t(theme::hairline())
-        .border_color(theme::border().alpha(0.75))
-        .bg(theme::sidebar())
         .when(app.is_processing, |this| this.opacity(0.55))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(14.))
-                .p(px(13.))
+                .p(px(14.))
                 .rounded(px(12.))
                 .border(theme::hairline())
                 .border_color(theme::border().alpha(0.55))
@@ -249,6 +269,39 @@ pub(crate) fn render_sidebar(
                                 "保持源文件名，仅在需要时更改后缀"
                             })),
                     )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_secondary())
+                                            .child("剥离元数据"),
+                                    )
+                                    .child(
+                                        Switch::new("strip_metadata")
+                                            .cursor_pointer()
+                                            .checked(app.strip_metadata)
+                                            .disabled(app.is_processing)
+                                            .on_click(cx.listener(|this, checked, _, cx| {
+                                                this.strip_metadata = *checked;
+                                                this.persist();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(hint("移除 EXIF 等元数据，保护隐私并减小体积")),
+                    )
                 })
                 .child(match mode {
                     ModeKey::Png => div()
@@ -266,54 +319,263 @@ pub(crate) fn render_sidebar(
                         app.jpeg_quality.to_string(),
                         Slider::new(&jpeg_slider).disabled(app.is_processing),
                     )),
-                    ModeKey::Webp => div()
+                    ModeKey::Convert => div()
                         .flex()
                         .flex_col()
                         .gap(px(10.))
                         .child(
                             div()
                                 .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(12.))
+                                .flex_col()
+                                .gap(px(6.))
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .text_size(px(13.))
-                                        .text_color(theme::text_secondary())
-                                        .child("无损模式"),
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_muted())
+                                        .child("目标格式"),
                                 )
                                 .child(
-                                    Switch::new("webp_lossless")
-                                        .cursor_pointer()
-                                        .checked(app.webp_lossless)
-                                        .disabled(app.is_processing)
-                                        .on_click(cx.listener(|this, checked, _, cx| {
-                                            this.webp_lossless = *checked;
-                                            this.persist();
-                                            cx.notify();
-                                        })),
+                                    div()
+                                        .flex()
+                                        .gap(px(6.))
+                                        .children(
+                                            [
+                                                ConvertFormat::Png,
+                                                ConvertFormat::Jpeg,
+                                                ConvertFormat::Webp,
+                                            ]
+                                            .into_iter()
+                                            .map(|format| {
+                                                let active = app.convert_format == format;
+                                                div()
+                                                    .id(format.as_str())
+                                                    .flex_1()
+                                                    .h(px(28.))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded(px(8.))
+                                                    .border(theme::hairline())
+                                                    .border_color(if active {
+                                                        theme::success()
+                                                    } else {
+                                                        theme::border()
+                                                    })
+                                                    .bg(if active {
+                                                        theme::success().alpha(0.12)
+                                                    } else {
+                                                        theme::card()
+                                                    })
+                                                    .text_size(px(12.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(if active {
+                                                        theme::success()
+                                                    } else {
+                                                        theme::text_secondary()
+                                                    })
+                                                    .cursor_pointer()
+                                                    .child(format.label())
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if this.is_processing {
+                                                            return;
+                                                        }
+                                                        this.convert_format = format;
+                                                        this.persist();
+                                                        cx.notify();
+                                                    }))
+                                            }),
+                                        ),
                                 ),
                         )
-                        .child(if app.webp_lossless {
-                            slider_row(
-                                "质量",
-                                "无损",
+                        .child(hint("源文件不会被修改，输出使用目标格式后缀"))
+                        .when(app.convert_format == ConvertFormat::Webp, |this| {
+                            this.child(
                                 div()
-                                    .h(px(20.))
-                                    .w_full()
-                                    .rounded_full()
-                                    .bg(theme::success().alpha(0.25)),
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_secondary())
+                                            .child("WebP 无损"),
+                                    )
+                                    .child(
+                                        Switch::new("convert_lossless")
+                                            .cursor_pointer()
+                                            .checked(app.convert_lossless)
+                                            .disabled(app.is_processing)
+                                            .on_click(cx.listener(|this, checked, _, cx| {
+                                                this.convert_lossless = *checked;
+                                                this.persist();
+                                                cx.notify();
+                                            })),
+                                    ),
                             )
-                            .into_any_element()
-                        } else {
-                            slider_row(
-                                "质量",
-                                app.webp_quality.to_string(),
-                                Slider::new(&webp_slider).disabled(app.is_processing),
+                        })
+                        .when(app.convert_format != ConvertFormat::Png, |this| {
+                            this.child(
+                                if app.convert_format == ConvertFormat::Webp
+                                    && app.convert_lossless
+                                {
+                                    slider_row(
+                                        "质量",
+                                        "无损",
+                                        Slider::new(&convert_slider).disabled(true),
+                                    )
+                                    .into_any_element()
+                                } else {
+                                    slider_row(
+                                        "质量",
+                                        app.convert_quality.to_string(),
+                                        Slider::new(&convert_slider).disabled(app.is_processing),
+                                    )
+                                    .into_any_element()
+                                },
                             )
-                            .into_any_element()
                         }),
+                    ModeKey::Scale => div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_muted())
+                                        .child("缩放方式"),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap(px(6.))
+                                        .children(
+                                            [ScaleMode::Fit, ScaleMode::Stretch, ScaleMode::Percent]
+                                                .into_iter()
+                                                .map(|sm| {
+                                                    let active = app.scale_mode == sm;
+                                                    div()
+                                                        .id(sm.as_str())
+                                                        .flex_1()
+                                                        .h(px(28.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .rounded(px(8.))
+                                                        .border(theme::hairline())
+                                                        .border_color(if active {
+                                                            theme::success()
+                                                        } else {
+                                                            theme::border()
+                                                        })
+                                                        .bg(if active {
+                                                            theme::success().alpha(0.12)
+                                                        } else {
+                                                            theme::card()
+                                                        })
+                                                        .text_size(px(12.))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(if active {
+                                                            theme::success()
+                                                        } else {
+                                                            theme::text_secondary()
+                                                        })
+                                                        .cursor_pointer()
+                                                        .child(sm.label())
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            if this.is_processing {
+                                                                return;
+                                                            }
+                                                            this.scale_mode = sm;
+                                                            this.persist();
+                                                            cx.notify();
+                                                        }))
+                                                }),
+                                        ),
+                                ),
+                        )
+                        .when(app.scale_mode != ScaleMode::Percent, |this| {
+                            this.child(
+                                div()
+                                    .grid()
+                                    .grid_cols(2)
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(4.))
+                                            .child(
+                                                div().text_size(px(12.)).text_color(theme::text_muted()).child("宽度")
+                                            )
+                                            .child(
+                                                TextInput::new(&scale_w_input)
+                                                    .border(theme::hairline()).small().w_full()
+                                                    .disabled(app.is_processing),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(4.))
+                                            .child(
+                                                div().text_size(px(12.)).text_color(theme::text_muted()).child("高度")
+                                            )
+                                            .child(
+                                                TextInput::new(&scale_h_input)
+                                                    .border(theme::hairline()).small().w_full()
+                                                    .disabled(app.is_processing),
+                                            ),
+                                    ),
+                            )
+                        })
+                        .when(app.scale_mode == ScaleMode::Percent, |this| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        div().text_size(px(12.)).text_color(theme::text_muted()).child("缩放百分比（%）")
+                                    )
+                                    .child(
+                                        TextInput::new(&scale_percent_input)
+                                            .border(theme::hairline()).small().w_full()
+                                            .disabled(app.is_processing),
+                                    ),
+                            )
+                        })
+                        .when(app.scale_mode == ScaleMode::Fit, |this| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(12.))
+                                    .child(
+                                        div().flex_1().text_size(px(13.)).text_color(theme::text_secondary()).child("允许放大")
+                                    )
+                                    .child(
+                                        Switch::new("scale_upscale")
+                                            .cursor_pointer()
+                                            .checked(app.scale_upscale)
+                                            .disabled(app.is_processing)
+                                            .on_click(cx.listener(|this, checked, _, cx| {
+                                                this.scale_upscale = *checked;
+                                                this.persist();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        })
+                        .child(hint("等比模式填一项即可，另一项按原图比例计算")),
                     ModeKey::Resize => div()
                         .grid()
                         .grid_cols(2)
@@ -356,10 +618,16 @@ pub(crate) fn render_sidebar(
                                         .disabled(app.is_processing),
                                 ),
                         ),
+                    ModeKey::Crop => div(),
                     ModeKey::IconGen => div(),
                 }),
-        );
+        )
+}
 
+pub(crate) fn render_sidebar(
+    app: &mut ImageToolApp,
+    cx: &mut Context<ImageToolApp>,
+) -> impl IntoElement {
     div()
         .w(px(272.))
         .h_full()
@@ -383,11 +651,12 @@ pub(crate) fn render_sidebar(
                 .pt(px(16.))
                 .child(mode_card(app, ModeKey::Png, cx))
                 .child(mode_card(app, ModeKey::Jpeg, cx))
-                .child(mode_card(app, ModeKey::Webp, cx))
+                .child(mode_card(app, ModeKey::Convert, cx))
                 .child(mode_card(app, ModeKey::Resize, cx))
+                .child(mode_card(app, ModeKey::Scale, cx))
+                .child(mode_card(app, ModeKey::Crop, cx))
                 .child(mode_card(app, ModeKey::IconGen, cx)),
         )
-        .when(mode != ModeKey::IconGen, |this| this.child(controls))
         .child(
             div()
                 .flex_shrink_0()

@@ -41,12 +41,94 @@ pub struct FileProcessResult {
     pub output_path: Option<String>,
 }
 
+/// 图片缩放方式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScaleMode {
+    /// 等比适配：给定宽或高，另一边按比例计算
+    Fit,
+    /// 强制尺寸：拉伸到指定宽高
+    Stretch,
+    /// 按百分比缩放
+    Percent,
+}
+
+impl ScaleMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fit => "fit",
+            Self::Stretch => "stretch",
+            Self::Percent => "percent",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fit => "等比",
+            Self::Stretch => "拉伸",
+            Self::Percent => "百分比",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "stretch" => Self::Stretch,
+            "percent" => Self::Percent,
+            _ => Self::Fit,
+        }
+    }
+}
+
+/// 通用格式转换的目标格式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConvertFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl ConvertFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpeg => "JPG",
+            Self::Webp => "WebP",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "png" => Self::Png,
+            "jpg" | "jpeg" => Self::Jpeg,
+            _ => Self::Webp,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum CompressMode {
     PngLossless { level: u8 },
     Jpeg { quality: u8 },
-    Webp { quality: u8, lossless: bool },
     Resize { width: u32, height: u32 },
+    Scale {
+        mode: ScaleMode,
+        width: u32,
+        height: u32,
+        percent: u32,
+        upscale: bool,
+    },
+    Convert {
+        target: ConvertFormat,
+        quality: u8,
+        lossless: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +137,7 @@ pub struct BatchRequest {
     pub output_dir: Option<String>,
     pub mode: CompressMode,
     pub rename: bool,
+    pub strip_metadata: bool,
 }
 
 pub fn extension_lower(path: &Path) -> Option<String> {

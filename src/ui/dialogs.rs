@@ -1,11 +1,14 @@
 use crate::app::{ImageToolApp, UpdateState};
-use crate::ui::theme;
+use crate::ui::{sidebar, theme};
 use crate::update::UpdateInfo;
 use crate::utils::format_bytes_u64;
-use gpui::{Context, FontWeight, IntoElement, MouseButton, div, prelude::*, px, relative};
+use gpui::{
+    Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, div, prelude::*, px, relative,
+};
 use gpui_component::{
     Disableable, Icon, Sizable,
     button::{Button, ButtonVariants as _},
+    switch::Switch,
 };
 
 pub(crate) fn render_confirm(
@@ -18,6 +21,14 @@ pub(crate) fn render_confirm(
         .left_0()
         .size_full()
         .occlude()
+        .track_focus(&app.dialog_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            match event.keystroke.key.as_str() {
+                "escape" => this.cancel_confirm(cx),
+                "enter" => this.confirm_start(cx),
+                _ => {}
+            }
+        }))
         .bg(theme::overlay())
         .flex()
         .items_center()
@@ -285,6 +296,13 @@ pub(crate) fn render_settings(
         .left_0()
         .size_full()
         .occlude()
+        .track_focus(&app.dialog_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
+                this.show_settings = false;
+                cx.notify();
+            }
+        }))
         .bg(theme::overlay())
         .flex()
         .items_center()
@@ -313,7 +331,7 @@ pub(crate) fn render_settings(
                         .justify_between()
                         .gap(px(12.))
                         .px(px(16.))
-                        .py(px(13.))
+                        .py(px(14.))
                         .border_b(theme::hairline())
                         .border_color(theme::border())
                         .child(
@@ -342,6 +360,28 @@ pub(crate) fn render_settings(
                         .flex()
                         .flex_col()
                         .gap(px(10.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(12.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::text_secondary())
+                                        .child("深色模式"),
+                                )
+                                .child(
+                                    Switch::new("dark_mode")
+                                        .cursor_pointer()
+                                        .checked(theme::is_dark())
+                                        .on_click(cx.listener(|this, checked, _, cx| {
+                                            this.set_dark_mode(*checked, cx)
+                                        })),
+                                ),
+                        )
                         .child(
                             div()
                                 .text_size(px(13.))
@@ -430,7 +470,7 @@ pub(crate) fn render_settings(
                                                 .id("author_link")
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(3.))
+                                                .gap(px(4.))
                                                 .text_size(px(12.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(theme::accent())
@@ -446,6 +486,94 @@ pub(crate) fn render_settings(
                                         ),
                                 ),
                         ),
+                ),
+        )
+}
+
+/// 参数设置弹窗：把原来侧边栏内嵌的参数面板移到弹窗中。
+pub(crate) fn render_params(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
+    let mode_title = app.mode.title();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
+        .track_focus(&app.dialog_focus)
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
+                this.show_params = false;
+                cx.notify();
+            }
+        }))
+        .bg(theme::overlay())
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.show_params = false;
+                cx.notify();
+            }),
+        )
+        .child(
+            div()
+                .w(px(420.))
+                .max_h(px(560.))
+                .rounded(px(16.))
+                .border(theme::hairline())
+                .border_color(theme::border())
+                .bg(theme::card())
+                .shadow_xl()
+                .overflow_hidden()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
+                        .px(px(16.))
+                        .py(px(14.))
+                        .border_b(theme::hairline())
+                        .border_color(theme::border())
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(
+                                    div()
+                                        .text_size(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::text_primary())
+                                        .child("参数设置"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_muted())
+                                        .child(mode_title),
+                                ),
+                        )
+                        .child(
+                            Button::new("params_close")
+                                .border(theme::hairline())
+                                .cursor_pointer()
+                                .ghost()
+                                .icon(Icon::empty().path("icons/x.svg"))
+                                .tooltip("关闭")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show_params = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .p(px(16.))
+                        .child(sidebar::render_params_panel(app, cx)),
                 ),
         )
 }

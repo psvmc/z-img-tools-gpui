@@ -18,8 +18,13 @@ use gpui_component::{
     theme::{Theme, ThemeMode},
 };
 
-fn configure_theme(cx: &mut App) {
-    Theme::change(ThemeMode::Light, None, cx);
+pub(crate) fn configure_theme(cx: &mut App) {
+    let mode = if ui::theme::is_dark() {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    Theme::change(mode, None, cx);
     let theme = Theme::global_mut(cx);
 
     theme.primary = ui::theme::accent();
@@ -84,6 +89,7 @@ fn configure_theme(cx: &mut App) {
 fn main() {
     Application::new().with_assets(Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
+        ui::theme::set_dark(crate::config::load().dark_mode);
         configure_theme(cx);
 
         let bounds = Bounds::centered(None, size(px(1080.0), px(720.0)), cx);

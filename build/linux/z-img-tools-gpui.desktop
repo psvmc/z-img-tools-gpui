@@ -2,7 +2,7 @@
 Type=Application
 Name=图片压缩转换
 GenericName=Image Tools
-Comment=PNG 无损压缩、JPG 压缩、转 WebP、等比缩放与图标生成
+Comment=PNG 无损压缩、JPG 压缩、格式互转（含 WebP 无损）、尺寸等比压缩与图标生成
 Exec=ZImgTools
 Icon=z-img-tools-gpui
 Terminal=false
