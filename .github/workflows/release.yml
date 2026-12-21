@@ -28,7 +28,8 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-          - os: macos-latest
+          # 通用包在任一架构主机都能交叉编译；用 Intel 运行器避开 arm64 的排队取消。
+          - os: macos-15-intel
             platform: macos
           - os: ubuntu-24.04
             platform: linux
