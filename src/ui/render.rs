@@ -4,12 +4,19 @@ use gpui::{Context, IntoElement, MouseButton, Render, Window, div, prelude::*};
 
 impl Render for ImageToolApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 弹窗打开时把焦点移到弹窗上，键盘事件才会沿焦点路径
+        // 弹窗打开时把焦点移到最上层弹窗上，键盘事件才会沿焦点路径
         // 派发到弹窗的 on_key_down（见 dialogs.rs）。
-        if (self.show_confirm || self.show_settings)
-            && !self.dialog_focus.is_focused(window)
-        {
-            window.focus(&self.dialog_focus);
+        let focus_handle = if self.show_update_dialog {
+            Some(&self.update_dialog_focus)
+        } else if self.show_confirm || self.show_settings {
+            Some(&self.dialog_focus)
+        } else {
+            None
+        };
+        if let Some(handle) = focus_handle {
+            if !handle.is_focused(window) {
+                window.focus(handle);
+            }
         }
 
         let body = div()
@@ -26,6 +33,9 @@ impl Render for ImageToolApp {
         let settings = self
             .show_settings
             .then(|| dialogs::render_settings(self, cx).into_any_element());
+        let update_dialog = self
+            .show_update_dialog
+            .then(|| dialogs::render_update_dialog(self, cx).into_any_element());
 
         let mut root = div()
             .relative()
@@ -61,6 +71,9 @@ impl Render for ImageToolApp {
         }
         if let Some(settings) = settings {
             root = root.child(settings);
+        }
+        if let Some(update_dialog) = update_dialog {
+            root = root.child(update_dialog);
         }
         if let Some(toast) = toast {
             root = root.child(toast::render_toast(&toast).into_any_element());

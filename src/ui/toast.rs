@@ -5,7 +5,6 @@ use gpui_component::Icon;
 
 pub(crate) fn render_toast(toast: &ToastState) -> impl IntoElement {
     let (bar, icon) = match toast.kind {
-        ToastKind::Default => (theme::accent(), "icons/alert-circle.svg"),
         ToastKind::Success => (theme::success(), "icons/circle-check.svg"),
         ToastKind::Warning => (theme::warning(), "icons/warning-triangle.svg"),
         ToastKind::Error => (theme::danger(), "icons/circle-x.svg"),

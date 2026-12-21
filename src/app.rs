@@ -145,7 +145,6 @@ pub(crate) struct FileInfo {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToastKind {
-    Default,
     Success,
     Warning,
     Error,
@@ -238,8 +237,12 @@ pub(crate) struct ImageToolApp {
     pub(crate) confirm_action: ConfirmAction,
     pub(crate) confirm_message: String,
     pub(crate) show_settings: bool,
+    /// 发现新版本时弹出的更新确认框。
+    pub(crate) show_update_dialog: bool,
     /// 弹窗打开时持有焦点，让 Esc/Enter 沿焦点路径派发到弹窗。
     pub(crate) dialog_focus: gpui::FocusHandle,
+    /// 更新确认框独立的焦点句柄，避免与设置/确认弹窗争抢键盘事件。
+    pub(crate) update_dialog_focus: gpui::FocusHandle,
     pub(crate) update_state: UpdateState,
     pub(crate) toast: Option<ToastState>,
     toast_seq: u64,
@@ -404,7 +407,7 @@ impl ImageToolApp {
         // 参数栏滑块按上一帧实测宽度绘制；启动后补一帧让其按真实宽度重绘。
         Self::settle_slider_layout(window, cx);
 
-        Self {
+        let mut app = Self {
             mode: ModeKey::parse(&config.mode),
             paths: Vec::new(),
             output_dir: config.output_dir.clone(),
@@ -461,12 +464,18 @@ impl ImageToolApp {
             confirm_action: ConfirmAction::StartProcessing,
             confirm_message: String::new(),
             show_settings: false,
+            show_update_dialog: false,
             dialog_focus: cx.focus_handle(),
+            update_dialog_focus: cx.focus_handle(),
             update_state: UpdateState::Idle,
             toast: None,
             toast_seq: 0,
             _subscriptions: subscriptions,
-        }
+        };
+
+        // 启动时静默检查更新：发现新版本会自动弹出更新提示。
+        app.check_update_on_startup(cx);
+        app
     }
 
     /// 参数栏滑块组件按上一帧实测宽度绘制，首次挂载时首帧宽度为 0，会短暂画错。
@@ -1212,6 +1221,15 @@ impl ImageToolApp {
     }
 
     pub(crate) fn check_update(&mut self, cx: &mut Context<Self>) {
+        self.start_update_check(false, cx);
+    }
+
+    /// 启动时静默检查更新：只有发现新版本才弹出提示，网络失败不打扰用户。
+    fn check_update_on_startup(&mut self, cx: &mut Context<Self>) {
+        self.start_update_check(true, cx);
+    }
+
+    fn start_update_check(&mut self, silent: bool, cx: &mut Context<Self>) {
         if matches!(
             self.update_state,
             UpdateState::Checking | UpdateState::Downloading { .. }
@@ -1233,36 +1251,77 @@ impl ImageToolApp {
                     let _ = async_cx.update_entity(&entity, |app, cx| {
                         match result {
                             Ok(Some(info)) => {
-                                app.show_toast(
-                                    format!("发现新版本 v{}", info.version),
-                                    ToastKind::Default,
-                                    cx,
-                                );
                                 app.update_state = UpdateState::Available(info);
+                                app.show_update_dialog = true;
+                                cx.notify();
                             }
                             Ok(None) => {
                                 app.update_state = UpdateState::UpToDate;
-                                app.show_toast(
-                                    format!("已是最新版本（v{}）", ImageToolApp::version()),
-                                    ToastKind::Success,
-                                    cx,
-                                );
+                                if !silent {
+                                    app.show_toast(
+                                        format!("已是最新版本（v{}）", ImageToolApp::version()),
+                                        ToastKind::Success,
+                                        cx,
+                                    );
+                                }
+                                cx.notify();
                             }
                             Err(error) => {
-                                app.update_state = UpdateState::Error(error.clone());
-                                app.show_toast(
-                                    format!("检查更新失败：{error}"),
-                                    ToastKind::Error,
-                                    cx,
-                                );
+                                if silent {
+                                    app.update_state = UpdateState::Idle;
+                                } else {
+                                    app.update_state = UpdateState::Error(error.clone());
+                                    app.show_toast(
+                                        format!("检查更新失败：{error}"),
+                                        ToastKind::Error,
+                                        cx,
+                                    );
+                                }
+                                cx.notify();
                             }
                         }
-                        cx.notify();
                     });
                 }
             }
         })
         .detach();
+    }
+
+    /// 关闭更新提示框；“稍后”只隐藏弹窗，新版本信息仍保留在设置页。
+    pub(crate) fn dismiss_update_dialog(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update_state, UpdateState::Downloading { .. }) {
+            return;
+        }
+        self.show_update_dialog = false;
+        if matches!(self.update_state, UpdateState::Error(_)) {
+            self.update_state = UpdateState::Idle;
+        }
+        cx.notify();
+    }
+
+    /// 更新提示框内点击确认/回车：立即下载安装；非 Windows 平台改为打开下载页。
+    pub(crate) fn confirm_update(&mut self, cx: &mut Context<Self>) {
+        match &self.update_state {
+            UpdateState::Available(info) => {
+                if info.asset_url.is_none() {
+                    self.show_update_dialog = false;
+                }
+                self.install_update(cx);
+                cx.notify();
+            }
+            UpdateState::Error(_) => self.retry_check_update(cx),
+            _ => {}
+        }
+    }
+
+    /// 更新失败后重新检查一次，成功会再次弹出提示框。
+    pub(crate) fn retry_check_update(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update_state, UpdateState::Downloading { .. }) {
+            return;
+        }
+        self.show_update_dialog = false;
+        self.update_state = UpdateState::Idle;
+        self.check_update(cx);
     }
 
     pub(crate) fn install_update(&mut self, cx: &mut Context<Self>) {
