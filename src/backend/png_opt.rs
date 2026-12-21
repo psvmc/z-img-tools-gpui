@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-fn oxipng_options(level: u8, strip_metadata: bool) -> Options {
+pub(super) fn oxipng_options(level: u8, strip_metadata: bool) -> Options {
     let level = level.clamp(1, 6);
     let mut o = Options::default();
     o.optimize_alpha = true;
@@ -27,6 +27,15 @@ fn oxipng_options(level: u8, strip_metadata: bool) -> Options {
     o
 }
 
+pub(super) fn optimize_png_bytes(
+    data: &[u8],
+    level: u8,
+    strip_metadata: bool,
+) -> Result<Vec<u8>, ImageOpError> {
+    optimize_from_memory(data, &oxipng_options(level, strip_metadata))
+        .map_err(|e| ImageOpError::Oxipng(e.to_string()))
+}
+
 pub fn compress_png_lossless(
     input: &Path,
     output: &Path,
@@ -38,8 +47,7 @@ pub fn compress_png_lossless(
     }
     let data = fs::read(input)?;
     let original = data.len() as u64;
-    let optimized = optimize_from_memory(&data, &oxipng_options(level, strip_metadata))
-        .map_err(|e| ImageOpError::Oxipng(e.to_string()))?;
+    let optimized = optimize_png_bytes(&data, level, strip_metadata)?;
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)?;
     }

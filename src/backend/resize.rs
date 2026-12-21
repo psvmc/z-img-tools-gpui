@@ -1,11 +1,17 @@
+use super::png_opt::optimize_png_bytes;
 use super::types::{ImageOpError, extension_lower};
 use image::codecs::bmp::BmpEncoder;
 use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
+use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::imageops::FilterType;
-use image::{ExtendedColorType, GenericImageView, ImageEncoder};
+use image::{ColorType, DynamicImage, ExtendedColorType, GenericImageView, ImageEncoder};
 use std::fs;
 use std::path::Path;
+
+/// 有损格式重编码质量序列：优先高质量，若结果仍不小于原文件则逐级降低。
+const LOSSY_QUALITIES: [u8; 7] = [90, 80, 70, 60, 50, 40, 30];
+/// 尺寸压缩后的 PNG 再做一次无损优化，避免比原图更大。
+const PNG_OPT_LEVEL: u8 = 3;
 
 fn compute_resize_dims(
     src_w: u32,
@@ -48,6 +54,85 @@ fn compute_resize_dims(
     }
 }
 
+/// 按原图色彩类型编码 PNG（灰度 / 灰度+透明 / RGB / RGBA），避免无谓扩成 RGBA 四通道。
+fn encode_png(img: &DynamicImage) -> Result<Vec<u8>, ImageOpError> {
+    let mut buf = Vec::new();
+    let enc = PngEncoder::new_with_quality(&mut buf, CompressionType::Best, PngFilterType::Adaptive);
+    match img.color() {
+        ColorType::L8 => {
+            let data = img.to_luma8();
+            enc.write_image(
+                data.as_raw(),
+                data.width(),
+                data.height(),
+                ExtendedColorType::L8,
+            )?;
+        }
+        ColorType::La8 => {
+            let data = img.to_luma_alpha8();
+            enc.write_image(
+                data.as_raw(),
+                data.width(),
+                data.height(),
+                ExtendedColorType::La8,
+            )?;
+        }
+        ColorType::Rgb8 => {
+            let data = img.to_rgb8();
+            enc.write_image(
+                data.as_raw(),
+                data.width(),
+                data.height(),
+                ExtendedColorType::Rgb8,
+            )?;
+        }
+        _ => {
+            let data = img.to_rgba8();
+            enc.write_image(
+                data.as_raw(),
+                data.width(),
+                data.height(),
+                ExtendedColorType::Rgba8,
+            )?;
+        }
+    }
+    Ok(buf)
+}
+
+fn encode_jpeg_within_budget(img: &DynamicImage, original: u64) -> Result<Vec<u8>, ImageOpError> {
+    let rgb = img.to_rgb8();
+    let mut best = Vec::new();
+    for q in LOSSY_QUALITIES {
+        let mut buf = Vec::new();
+        JpegEncoder::new_with_quality(&mut buf, q).write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            ExtendedColorType::Rgb8,
+        )?;
+        let fits = (buf.len() as u64) <= original;
+        best = buf;
+        if fits {
+            break;
+        }
+    }
+    Ok(best)
+}
+
+fn encode_webp_within_budget(img: &DynamicImage, original: u64) -> Result<Vec<u8>, ImageOpError> {
+    let rgba = img.to_rgba8();
+    let enc = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height());
+    let mut best = Vec::new();
+    for q in LOSSY_QUALITIES {
+        let mem = enc.encode(q as f32);
+        best = mem.to_vec();
+        if (best.len() as u64) <= original {
+            break;
+        }
+    }
+    Ok(best)
+}
+
 pub fn resize_image_only_shrink(
     input: &Path,
     output: &Path,
@@ -60,8 +145,8 @@ pub fn resize_image_only_shrink(
     let (src_w, src_h) = img.dimensions();
     let (dst_w, dst_h) = compute_resize_dims(src_w, src_h, target_w, target_h)?;
 
-    if dst_w == src_w && dst_h == src_h && !strip_metadata {
-        // 输出与源文件相同（无输出目录且未重命名）时无需复制，直接按原样返回。
+    // 尺寸没有变化时不做重编码，直接返回原文件，避免无损/高分重编码反而变大。
+    if dst_w == src_w && dst_h == src_h {
         if input == output {
             return Ok((original, original));
         }
@@ -75,36 +160,19 @@ pub fn resize_image_only_shrink(
 
     let resized = img.resize_exact(dst_w, dst_h, FilterType::Lanczos3);
     let ext = extension_lower(input).unwrap_or_default();
-    let mut buf = Vec::new();
-
-    match ext.as_str() {
+    let buf = match ext.as_str() {
         "png" => {
-            let rgba = resized.to_rgba8();
-            let enc = PngEncoder::new(&mut buf);
-            enc.write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                ExtendedColorType::Rgba8,
-            )?;
+            let encoded = encode_png(&resized)?;
+            let optimized = optimize_png_bytes(&encoded, PNG_OPT_LEVEL, strip_metadata)
+                .ok()
+                .filter(|data| data.len() <= encoded.len());
+            optimized.unwrap_or(encoded)
         }
-        "jpg" | "jpeg" => {
-            let rgb = resized.to_rgb8();
-            let enc = JpegEncoder::new_with_quality(&mut buf, 90);
-            enc.write_image(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                ExtendedColorType::Rgb8,
-            )?;
-        }
-        "webp" => {
-            let rgba = resized.to_rgba8();
-            let enc = webp::Encoder::from_rgba(rgba.as_raw(), rgba.width(), rgba.height());
-            buf = enc.encode(90.0).to_vec();
-        }
+        "jpg" | "jpeg" => encode_jpeg_within_budget(&resized, original)?,
+        "webp" => encode_webp_within_budget(&resized, original)?,
         "bmp" => {
             let rgb = resized.to_rgb8();
+            let mut buf = Vec::new();
             let enc = BmpEncoder::new(&mut buf);
             enc.write_image(
                 rgb.as_raw(),
@@ -112,13 +180,14 @@ pub fn resize_image_only_shrink(
                 rgb.height(),
                 ExtendedColorType::Rgb8,
             )?;
+            buf
         }
         _ => {
             return Err(ImageOpError::Unsupported(
                 "缩放目前支持 PNG / JPG / WebP / BMP".to_string(),
             ));
         }
-    }
+    };
 
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent)?;
@@ -130,7 +199,7 @@ pub fn resize_image_only_shrink(
 #[cfg(test)]
 mod tests {
     use super::resize_image_only_shrink;
-    use image::{Rgb, RgbImage};
+    use image::{ColorType, GrayImage, Luma, Rgb, RgbImage};
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -160,6 +229,24 @@ mod tests {
     }
 
     #[test]
+    fn same_size_copies_original_even_when_stripping_metadata() {
+        let dir = temp_dir("copy");
+        let input = dir.join("in.png");
+        let output = dir.join("out.png");
+        RgbImage::from_pixel(64, 64, Rgb([90, 120, 200]))
+            .save(&input)
+            .unwrap();
+        let before = std::fs::read(&input).unwrap();
+
+        let (original, out_len) = resize_image_only_shrink(&input, &output, 64, 0, true).unwrap();
+
+        assert_eq!(original, before.len() as u64);
+        assert_eq!(out_len, original);
+        assert_eq!(std::fs::read(&output).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn keeps_aspect_ratio_when_only_width_given() {
         let dir = temp_dir("ratio");
         let input = dir.join("in.png");
@@ -172,6 +259,25 @@ mod tests {
 
         let resized = image::open(&output).unwrap();
         assert_eq!((resized.width(), resized.height()), (40, 20));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn png_resize_preserves_grayscale_color_type() {
+        let dir = temp_dir("gray");
+        let input = dir.join("in.png");
+        let output = dir.join("out.png");
+        let mut gray = GrayImage::new(120, 80);
+        for (x, y, px) in gray.enumerate_pixels_mut() {
+            *px = Luma([((x * 2 + y) % 256) as u8]);
+        }
+        gray.save(&input).unwrap();
+
+        resize_image_only_shrink(&input, &output, 60, 0, false).unwrap();
+
+        let resized = image::open(&output).unwrap();
+        assert_eq!((resized.width(), resized.height()), (60, 40));
+        assert_eq!(resized.color(), ColorType::L8);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

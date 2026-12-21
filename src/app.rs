@@ -54,6 +54,12 @@ impl ModeKey {
         }
     }
 
+    /// 该模式是否有参数设置（有则显示右侧参数面板，无则为左中布局）。
+    pub(crate) fn has_params(self) -> bool {
+        !matches!(self, ModeKey::Crop | ModeKey::IconGen)
+    }
+
+    /// 模式副标题：显示在中间内容区标题右侧的小字说明。
     pub(crate) fn desc(self) -> &'static str {
         match self {
             ModeKey::Png => "oxipng 优化，画质不变",
@@ -70,10 +76,10 @@ impl ModeKey {
         match self {
             ModeKey::Png => "icons/bolt.svg",
             ModeKey::Jpeg => "icons/image.svg",
-            ModeKey::Convert => "icons/image.svg",
+            ModeKey::Convert => "icons/convert.svg",
             ModeKey::Resize => "icons/resize.svg",
-            ModeKey::Scale => "icons/resize.svg",
-            ModeKey::Crop => "icons/image.svg",
+            ModeKey::Scale => "icons/scale.svg",
+            ModeKey::Crop => "icons/crop.svg",
             ModeKey::IconGen => "icons/icon-gen.svg",
         }
     }
@@ -232,7 +238,6 @@ pub(crate) struct ImageToolApp {
     pub(crate) confirm_action: ConfirmAction,
     pub(crate) confirm_message: String,
     pub(crate) show_settings: bool,
-    pub(crate) show_params: bool,
     /// 弹窗打开时持有焦点，让 Esc/Enter 沿焦点路径派发到弹窗。
     pub(crate) dialog_focus: gpui::FocusHandle,
     pub(crate) update_state: UpdateState,
@@ -453,7 +458,6 @@ impl ImageToolApp {
             confirm_action: ConfirmAction::StartProcessing,
             confirm_message: String::new(),
             show_settings: false,
-            show_params: false,
             dialog_focus: cx.focus_handle(),
             update_state: UpdateState::Idle,
             toast: None,
@@ -562,6 +566,15 @@ impl ImageToolApp {
         if let Some(dir) = FileDialog::new().pick_folder() {
             self.output_dir = Some(dir.to_string_lossy().into_owned());
             self.persist();
+            cx.notify();
+        }
+    }
+
+    /// 清除已选输出目录，恢复为源文件所在目录。
+    pub(crate) fn clear_output_dir(&mut self, cx: &mut Context<Self>) {
+        if self.output_dir.take().is_some() {
+            self.persist();
+            self.show_toast("已恢复为源文件所在目录", ToastKind::Success, cx);
             cx.notify();
         }
     }

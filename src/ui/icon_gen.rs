@@ -211,11 +211,12 @@ pub(crate) fn render_icon_gen(
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap(px(4.))
+                                .items_center()
+                                .gap(px(10.))
                                 .min_w_0()
                                 .child(
                                     div()
+                                        .flex_shrink_0()
                                         .text_size(px(17.))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme::text_primary())
@@ -223,6 +224,9 @@ pub(crate) fn render_icon_gen(
                                 )
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
                                         .text_size(px(12.))
                                         .line_height(px(16.))
                                         .text_color(theme::text_muted())

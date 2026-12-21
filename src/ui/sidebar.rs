@@ -5,48 +5,68 @@ use crate::utils::png_level_hint;
 use gpui::{BoxShadow, Context, FontWeight, IntoElement, div, point, prelude::*, px};
 use gpui_component::{
     Disableable, Icon, Sizable,
-    button::{Button, ButtonVariants as _},
     input::TextInput, slider::Slider, switch::Switch,
 };
 
 const PNG_LEVEL_SHORT: [&str; 6] = ["快速", "较快", "标准", "较强", "强力", "极限"];
 
-fn section_label(text: &'static str) -> impl IntoElement {
+/// 参数设置面板：位于文件列表右侧，与文件列表同高的圆角卡片。
+pub(crate) fn render_params_sidebar(
+    app: &mut ImageToolApp,
+    cx: &mut Context<ImageToolApp>,
+) -> impl IntoElement {
     div()
+        .w(px(320.))
+        .flex_shrink_0()
+        .min_h_0()
         .flex()
-        .items_center()
-        .gap(px(6.))
-        .child(
-            div()
-                .w(px(3.))
-                .h(px(10.))
-                .rounded_full()
-                .bg(theme::accent().alpha(0.85)),
-        )
-        .child(
-            div()
-                .text_size(px(10.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::text_muted())
-                .child(text),
-        )
-}
-
-/// 右侧工具栏中的参数设置入口。
-pub(crate) fn render_params_action(cx: &mut Context<ImageToolApp>) -> impl IntoElement {
-    Button::new("open_params")
+        .flex_col()
+        .rounded(px(12.))
         .border(theme::hairline())
-        .border_color(theme::accent().alpha(0.32))
-        .cursor_pointer()
-        .ghost()
-        .rounded(px(999.))
-        .bg(theme::accent().alpha(0.08))
-        .text_color(theme::accent())
-        .label("参数")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.show_params = true;
-            cx.notify();
-        }))
+        .border_color(theme::border().alpha(0.9))
+        .bg(theme::card())
+        .shadow(vec![BoxShadow {
+            color: theme::card_shadow(),
+            offset: point(px(0.), px(2.)),
+            blur_radius: px(10.),
+            spread_radius: px(0.),
+        }])
+        .child(
+            div()
+                .id("params_sidebar")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .p(px(12.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .w(px(4.))
+                                .h(px(20.))
+                                .rounded_full()
+                                .bg(gpui::linear_gradient(
+                                    180.,
+                                    gpui::linear_color_stop(theme::accent(), 0.),
+                                    gpui::linear_color_stop(theme::success(), 1.),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text_primary())
+                                .child("参数设置"),
+                        ),
+                )
+                .child(render_params_panel(app, cx)),
+        )
 }
 
 fn mode_card(
@@ -61,8 +81,8 @@ fn mode_card(
         .id(mode.as_str())
         .flex()
         .items_center()
-        .gap(px(12.))
-        .p(px(12.))
+        .gap(px(10.))
+        .p(px(10.))
         .rounded(px(12.))
         .border(theme::hairline())
         .border_color(if active {
@@ -114,7 +134,7 @@ fn mode_card(
                 .bg(if active {
                     theme::success().alpha(0.16)
                 } else {
-                    theme::text_muted().alpha(0.09)
+                    theme::surface()
                 })
                 .child(
                     Icon::empty()
@@ -123,29 +143,21 @@ fn mode_card(
                         .text_color(if active {
                             theme::success()
                         } else {
-                            theme::text_muted()
+                            theme::text_secondary()
                         }),
                 ),
         )
         .child(
             div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
                 .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text_primary())
-                        .child(mode.title()),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme::text_muted())
-                        .child(mode.desc()),
-                ),
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if active {
+                    theme::accent()
+                } else {
+                    theme::text_primary()
+                })
+                .child(mode.title()),
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             if this.is_processing {
@@ -200,7 +212,7 @@ fn hint(text: impl IntoElement) -> impl IntoElement {
         .child(text)
 }
 
-/// 当前模式参数设置面板，供「参数设置」弹窗复用。
+/// 当前模式参数设置面板，由右侧参数设置栏渲染。
 pub(crate) fn render_params_panel(
     app: &mut ImageToolApp,
     cx: &mut Context<ImageToolApp>,
@@ -230,7 +242,6 @@ pub(crate) fn render_params_panel(
                 .border(theme::hairline())
                 .border_color(theme::border().alpha(0.55))
                 .bg(theme::surface())
-                .child(section_label("当前模式 · 参数"))
                 .when(mode != ModeKey::IconGen, |this| {
                     this.child(
                         div()
@@ -248,7 +259,7 @@ pub(crate) fn render_params_panel(
                                             .flex_1()
                                             .min_w_0()
                                             .text_size(px(13.))
-                                            .text_color(theme::text_secondary())
+                                            .text_color(theme::text_primary())
                                             .child("重命名输出文件"),
                                     )
                                     .child(
@@ -285,7 +296,7 @@ pub(crate) fn render_params_panel(
                                             .flex_1()
                                             .min_w_0()
                                             .text_size(px(13.))
-                                            .text_color(theme::text_secondary())
+                                            .text_color(theme::text_primary())
                                             .child("剥离元数据"),
                                     )
                                     .child(
@@ -398,9 +409,9 @@ pub(crate) fn render_params_panel(
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_secondary())
-                                            .child("WebP 无损"),
+                                        .text_size(px(13.))
+                                        .text_color(theme::text_primary())
+                                        .child("WebP 无损"),
                                     )
                                     .child(
                                         Switch::new("convert_lossless")
@@ -560,7 +571,7 @@ pub(crate) fn render_params_panel(
                                     .justify_between()
                                     .gap(px(12.))
                                     .child(
-                                        div().flex_1().text_size(px(13.)).text_color(theme::text_secondary()).child("允许放大")
+                                        div().flex_1().text_size(px(13.)).text_color(theme::text_primary()).child("允许放大")
                                     )
                                     .child(
                                         Switch::new("scale_upscale")
@@ -629,7 +640,7 @@ pub(crate) fn render_sidebar(
     cx: &mut Context<ImageToolApp>,
 ) -> impl IntoElement {
     div()
-        .w(px(272.))
+        .w(px(184.))
         .h_full()
         .flex_shrink_0()
         .flex()
@@ -648,7 +659,6 @@ pub(crate) fn render_sidebar(
                 .flex_col()
                 .gap(px(8.))
                 .p(px(12.))
-                .pt(px(16.))
                 .child(mode_card(app, ModeKey::Png, cx))
                 .child(mode_card(app, ModeKey::Jpeg, cx))
                 .child(mode_card(app, ModeKey::Convert, cx))
@@ -660,18 +670,21 @@ pub(crate) fn render_sidebar(
         .child(
             div()
                 .flex_shrink_0()
+                .h(px(38.))
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(10.))
                 .px(px(14.))
-                .py(px(12.))
+                .bg(theme::sidebar())
                 .border_t(theme::hairline())
-                .border_color(theme::border().alpha(0.88))
+                .border_color(theme::border().alpha(0.9))
                 .child(
                     div()
-                        .px(px(8.))
-                        .py(px(2.))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .px(px(10.))
                         .rounded_full()
                         .border(theme::hairline())
                         .border_color(theme::border())
@@ -683,8 +696,10 @@ pub(crate) fn render_sidebar(
                 .child(
                     div()
                         .id("open_settings")
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
                         .px(px(12.))
-                        .py(px(6.))
                         .rounded_full()
                         .border(theme::hairline())
                         .border_color(theme::border().alpha(0.8))

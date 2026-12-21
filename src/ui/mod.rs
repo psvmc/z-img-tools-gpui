@@ -5,4 +5,5 @@ pub mod icon_gen;
 pub mod render;
 pub mod sidebar;
 pub mod theme;
+pub mod title_bar;
 pub mod toast;

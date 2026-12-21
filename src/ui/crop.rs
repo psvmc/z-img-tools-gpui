@@ -87,10 +87,12 @@ pub(crate) fn render_crop(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap(px(4.))
+                        .items_center()
+                        .gap(px(10.))
+                        .min_w_0()
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .text_size(px(17.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme::text_primary())
@@ -98,6 +100,9 @@ pub(crate) fn render_crop(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>
                         )
                         .child(
                             div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
                                 .text_size(px(12.))
                                 .text_color(theme::text_muted())
                                 .child("拖拽图片框选区域，确认后裁剪并保存到输出目录"),
@@ -115,7 +120,7 @@ pub(crate) fn render_crop(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>
                                 .cursor_pointer()
                                 .primary()
                                 .icon(Icon::empty().path("icons/plus.svg"))
-                                .label("选择图片")
+                                .label("图片")
                                 .on_click(cx.listener(|this, _, _, cx| this.pick_crop_source(cx))),
                         )
                         .child(
@@ -187,7 +192,7 @@ pub(crate) fn render_crop(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>
                         .rounded(px(12.))
                         .border(theme::hairline())
                         .border_color(theme::border())
-                        .bg(theme::surface())
+                        .bg(theme::card())
                         .child(if let Some(path) = source.as_deref() {
                             let image_start_entity = entity.clone();
                             let move_entity = entity.clone();
@@ -364,7 +369,7 @@ pub(crate) fn render_crop(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>
                             }
                             image_layer.into_any_element()
                         } else {
-                            file_queue::render_empty("点击「选择图片」加载一张图片开始裁剪")
+                            file_queue::render_empty("点击「图片」加载一张图片开始裁剪")
                                 .into_any_element()
                         }),
                 )

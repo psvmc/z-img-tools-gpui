@@ -97,11 +97,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some(title.into()),
-                    appears_transparent: false,
-                    ..Default::default()
-                }),
+                titlebar: Some(ui::title_bar::titlebar_options(title)),
                 ..Default::default()
             },
             |window, cx| {

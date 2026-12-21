@@ -1,9 +1,9 @@
 use crate::app::{FileStatus, ImageToolApp, ModeKey};
-use crate::ui::{sidebar::render_params_action, theme};
+use crate::ui::theme;
 use crate::utils::{format_bytes_u64, short_name};
 use gpui::{
-    Context, Entity, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px, relative,
-    uniform_list,
+    BoxShadow, Context, Entity, ExternalPaths, FontWeight, IntoElement, div, point, prelude::*,
+    px, relative, uniform_list,
 };
 use gpui_component::{
     Disableable, Icon, Sizable,
@@ -72,7 +72,9 @@ fn action_divider() -> impl IntoElement {
 
 fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
     let title = app.mode.title();
+    let desc = app.mode.desc();
     let hint = dir_label(app);
+    let has_output_dir = app.output_dir.is_some();
     let is_processing = app.is_processing;
     let is_stopping = app.is_stopping;
     let is_empty = app.paths.is_empty();
@@ -95,20 +97,71 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(17.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(theme::text_primary())
-                        .child(title),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(17.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text_primary())
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .h(px(16.))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(theme::text_muted())
+                                .child(desc),
+                        ),
                 )
                 .child(
                     div()
-                        .h(px(16.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_size(px(12.))
-                        .line_height(px(16.))
-                        .text_color(theme::text_muted())
-                        .child(hint),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .h(px(16.))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(theme::text_muted())
+                                .child(hint),
+                        )
+                        .when(has_output_dir, |this| {
+                            this.child(
+                                Button::new("reset_output")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .text_color(theme::accent())
+                                    .label("源目录")
+                                    .on_click(cx.listener(|this, _, _, cx| this.clear_output_dir(cx))),
+                            )
+                        })
+                        .when(!has_output_dir, |this| {
+                            this.child(
+                                Button::new("pick_output")
+                                    .flex_shrink_0()
+                                    .border(theme::hairline())
+                                    .cursor_pointer()
+                                    .ghost()
+                                    .text_color(theme::success())
+                                    .icon(Icon::empty().path("icons/folder.svg"))
+                                    .label("输出目录")
+                                    .on_click(cx.listener(|this, _, _, cx| this.pick_output_dir(cx))),
+                            )
+                        }),
                 ),
         )
         .child(
@@ -123,7 +176,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .cursor_pointer()
                         .primary()
                         .icon(Icon::empty().path("icons/plus.svg"))
-                        .label("选择图片")
+                        .label("图片")
                         .on_click(cx.listener(|this, _, _, cx| this.pick_files(cx))),
                 )
                 .child(
@@ -131,22 +184,10 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .border(theme::hairline())
                         .cursor_pointer()
                         .icon(Icon::empty().path("icons/folder-plus.svg"))
-                        .label("选择文件夹")
+                        .label("文件夹")
                         .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
                 )
-                .child(action_divider())
-                .child(
-                    Button::new("pick_output")
-                        .border(theme::hairline())
-                        .cursor_pointer()
-                        .ghost()
-                        .text_color(theme::success())
-                        .icon(Icon::empty().path("icons/folder.svg"))
-                        .label("输出目录")
-                        .on_click(cx.listener(|this, _, _, cx| this.pick_output_dir(cx))),
-                )
                 .child(div().flex_1())
-                .child(render_params_action(cx))
                 .child(action_divider())
                 .child(
                     Button::new("run_or_stop")
@@ -165,7 +206,7 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         } else if is_processing {
                             "停止处理"
                         } else {
-                            "开始处理"
+                            "生成"
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             if this.is_processing {
@@ -225,6 +266,22 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                     .text_color(theme::text_secondary())
                     .child(
                         div()
+                            .flex_shrink_0()
+                            .size(px(22.))
+                            .rounded_full()
+                            .bg(theme::success().alpha(0.16))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::empty()
+                                    .path("icons/check-circle.svg")
+                                    .size(px(13.))
+                                    .text_color(theme::success()),
+                            ),
+                    )
+                    .child(
+                        div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::success())
                             .child(format!("处理完成：{success} 个成功")),
@@ -259,30 +316,133 @@ pub(crate) fn render_empty(message: &str) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(px(14.))
+        .p(px(16.))
         .child(
             div()
-                .size(px(64.))
+                .size(px(84.))
                 .rounded_full()
-                .bg(theme::accent().alpha(0.08))
+                .bg(theme::accent().alpha(0.06))
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
-                    Icon::empty()
-                        .path("icons/image-empty.svg")
-                        .size(px(34.))
-                        .text_color(theme::accent().alpha(0.65)),
+                    div()
+                        .size(px(58.))
+                        .rounded_full()
+                        .border(theme::hairline())
+                        .border_color(theme::accent().alpha(0.18))
+                        .bg(theme::card())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::empty()
+                                .path("icons/image-empty.svg")
+                                .size(px(28.))
+                                .text_color(theme::accent().alpha(0.8)),
+                        ),
                 ),
         )
         .child(
             div()
                 .text_size(px(13.))
-                .text_color(theme::text_muted())
+                .line_height(px(20.))
+                .text_color(theme::text_secondary())
                 .child(message.to_string()),
         )
 }
 
-/// 底部状态栏，各模式共用：左侧状态点与文案，右侧统计。
+/// 文件列表为空时的拖拽引导：虚线投放区 + 主副文案与快捷按钮提示。
+fn render_empty_dropzone() -> impl IntoElement {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(px(10.))
+        .border(theme::hairline())
+        .border_dashed()
+        .border_color(theme::border_light())
+        .bg(theme::surface().alpha(0.7))
+        .child(
+            div()
+                .size(px(84.))
+                .rounded_full()
+                .bg(theme::accent().alpha(0.06))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .size(px(58.))
+                        .rounded_full()
+                        .border(theme::hairline())
+                        .border_color(theme::accent().alpha(0.18))
+                        .bg(theme::card())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .shadow(vec![BoxShadow {
+                            color: theme::accent().alpha(0.14),
+                            offset: point(px(0.), px(4.)),
+                            blur_radius: px(12.),
+                            spread_radius: px(0.),
+                        }])
+                        .child(
+                            Icon::empty()
+                                .path("icons/image-empty.svg")
+                                .size(px(28.))
+                                .text_color(theme::accent().alpha(0.8)),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .mt(px(6.))
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text_primary())
+                .child("拖拽图片到这里"),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(12.))
+                .text_color(theme::text_muted())
+                .child("或点击上方")
+                .child(
+                    div()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(px(4.))
+                        .bg(theme::accent().alpha(0.10))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::accent())
+                        .child("图片"),
+                )
+                .child("、")
+                .child(
+                    div()
+                        .px(px(6.))
+                        .py(px(1.))
+                        .rounded(px(4.))
+                        .border(theme::hairline())
+                        .border_color(theme::border())
+                        .bg(theme::card())
+                        .text_size(px(11.))
+                        .text_color(theme::text_secondary())
+                        .child("文件夹"),
+                )
+                .child("添加文件"),
+        )
+}
+
+/// 底部状态栏，各模式共用：左侧状态胶囊（状态点 + 文案），右侧统计胶囊。
 pub(crate) fn render_status_bar(
     app: &ImageToolApp,
     active: bool,
@@ -290,29 +450,69 @@ pub(crate) fn render_status_bar(
 ) -> impl IntoElement {
     div()
         .flex_shrink_0()
-        .h(px(34.))
+        .h(px(38.))
         .px(px(16.))
         .flex()
         .items_center()
         .gap(px(10.))
-        .bg(theme::surface_alt())
+        .bg(theme::card())
         .border_t(theme::hairline())
-        .border_color(theme::border())
+        .border_color(theme::border().alpha(0.9))
         .text_size(px(12.))
         .text_color(theme::text_muted())
         .child(
             div()
-                .size(px(6.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(10.))
                 .rounded_full()
-                .bg(if active {
-                    theme::success()
+                .border(theme::hairline())
+                .border_color(if active {
+                    theme::success().alpha(0.35)
                 } else {
-                    theme::text_muted().alpha(0.45)
-                }),
+                    theme::border().alpha(0.9)
+                })
+                .bg(if active {
+                    theme::success().alpha(0.12)
+                } else {
+                    theme::card()
+                })
+                .child(
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(if active {
+                            theme::success()
+                        } else {
+                            theme::text_muted().alpha(0.6)
+                        }),
+                )
+                .child(
+                    div()
+                        .when(active, |this| {
+                            this.font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::success())
+                        })
+                        .when(!active, |this| this.text_color(theme::text_secondary()))
+                        .child(app.status_text.clone()),
+                ),
         )
-        .child(div().child(app.status_text.clone()))
         .child(div().flex_1())
-        .child(right_text)
+        .child(
+            div()
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .px(px(10.))
+                .rounded_full()
+                .border(theme::hairline())
+                .border_color(theme::border().alpha(0.9))
+                .bg(theme::card())
+                .text_color(theme::text_muted())
+                .child(right_text),
+        )
 }
 
 /// 队列中一行的展示数据快照，供虚拟列表按需渲染。
@@ -559,6 +759,76 @@ pub(crate) fn render_main(
             .collect(),
     );
 
+    let file_list = div()
+        .id("file_list")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .p(px(10.))
+        .rounded(px(12.))
+        .border(theme::hairline())
+        .border_color(theme::border().alpha(0.9))
+        .bg(theme::card())
+        .shadow(vec![BoxShadow {
+            color: theme::card_shadow(),
+            offset: point(px(0.), px(2.)),
+            blur_radius: px(10.),
+            spread_radius: px(0.),
+        }])
+        .drag_over::<ExternalPaths>(|style, _, _, _| {
+            style
+                .border_color(theme::accent())
+                .bg(theme::accent().alpha(0.06))
+        })
+        .on_drop::<ExternalPaths>(cx.listener(
+            |this, paths: &ExternalPaths, _, cx| {
+                let dropped = paths
+                    .paths()
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+                this.add_paths(dropped, cx);
+            },
+        ))
+        .child(if is_empty {
+            render_empty_dropzone().into_any_element()
+        } else {
+            let list_rows = rows.clone();
+            let count = rows.len();
+            let processing = app.is_processing;
+            let entity = cx.entity().clone();
+            uniform_list("file_rows", count, move |range, _window, _cx| {
+                range
+                    .map(|index| {
+                        div()
+                            .h(px(72.))
+                            .pb(px(10.))
+                            .child(render_file_row(
+                                index,
+                                list_rows[index].clone(),
+                                processing,
+                                entity.clone(),
+                            ))
+                            .into_any_element()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .flex_1()
+            .min_h_0()
+            .into_any_element()
+        });
+
+    let list_row = div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .gap(px(12.))
+        .child(file_list)
+        .when(app.mode.has_params(), |this| {
+            this.child(crate::ui::sidebar::render_params_sidebar(app, cx))
+        });
+
     div()
         .flex_1()
         .min_w_0()
@@ -575,61 +845,7 @@ pub(crate) fn render_main(
                 .gap(px(12.))
                 .p(px(16.))
                 .child(render_header(app, cx))
-                .child(
-                    div()
-                        .id("file_list")
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .p(px(10.))
-                        .rounded(px(12.))
-                        .border(theme::hairline())
-                        .border_color(theme::border().alpha(0.9))
-                        .bg(theme::card())
-                        .drag_over::<ExternalPaths>(|style, _, _, _| {
-                            style
-                                .border_color(theme::accent())
-                                .bg(theme::accent().alpha(0.06))
-                        })
-                        .on_drop::<ExternalPaths>(cx.listener(
-                            |this, paths: &ExternalPaths, _, cx| {
-                                let dropped = paths
-                                    .paths()
-                                    .iter()
-                                    .map(|path| path.to_string_lossy().into_owned())
-                                    .collect();
-                                this.add_paths(dropped, cx);
-                            },
-                        ))
-                        .child(if is_empty {
-                            render_empty("点击“选择图片”或拖拽文件到此处").into_any_element()
-                        } else {
-                            let list_rows = rows.clone();
-                            let count = rows.len();
-                            let processing = app.is_processing;
-                            let entity = cx.entity().clone();
-                            uniform_list("file_rows", count, move |range, _window, _cx| {
-                                range
-                                    .map(|index| {
-                                        div()
-                                            .h(px(72.))
-                                            .pb(px(10.))
-                                            .child(render_file_row(
-                                                index,
-                                                list_rows[index].clone(),
-                                                processing,
-                                                entity.clone(),
-                                            ))
-                                            .into_any_element()
-                                    })
-                                    .collect::<Vec<_>>()
-                            })
-                            .flex_1()
-                            .min_h_0()
-                            .into_any_element()
-                        }),
-                ),
+                .child(list_row),
         )
         .child(render_status_bar(app, app.is_processing, format!("{} 个文件", app.paths.len())))
         .into_any_element()

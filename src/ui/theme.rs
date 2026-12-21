@@ -49,10 +49,10 @@ pub(crate) fn shell() -> Hsla {
     pick(0xf5f7fc, 0x14161d)
 }
 pub(crate) fn main_bg() -> Hsla {
-    pick(0xf0f2f8, 0x1b1e26)
+    pick(0xffffff, 0x1b1e26)
 }
 pub(crate) fn sidebar() -> Hsla {
-    pick(0xffffff, 0x20232c)
+    pick(0xf5f7fc, 0x20232c)
 }
 pub(crate) fn card() -> Hsla {
     pick(0xffffff, 0x262a35)
@@ -68,9 +68,6 @@ pub(crate) fn input_bg() -> Hsla {
 }
 pub(crate) fn surface() -> Hsla {
     pick(0xf7f9fd, 0x222631)
-}
-pub(crate) fn surface_alt() -> Hsla {
-    pick(0xeef2f9, 0x1c202a)
 }
 pub(crate) fn border() -> Hsla {
     pick(0xdde1ee, 0x363b4a)
@@ -95,6 +92,10 @@ pub(crate) fn accent_hover() -> Hsla {
 }
 pub(crate) fn accent_soft() -> Hsla {
     picka(0x1aad5a1f, 0x34d0781f)
+}
+/// 主色 / 渐变底上的图标与文字色。
+pub(crate) fn on_accent() -> Hsla {
+    pick(0xffffff, 0xffffff)
 }
 pub(crate) fn success() -> Hsla {
     pick(0x18b05c, 0x34c978)
@@ -137,6 +138,10 @@ pub(crate) fn active_ring() -> Hsla {
 }
 pub(crate) fn active_glow() -> Hsla {
     picka(0x18b05c29, 0x34c97829)
+}
+/// 卡片悬浮投影：浅色下极淡的冷色阴影，深色下加深。
+pub(crate) fn card_shadow() -> Hsla {
+    picka(0x1a1d2e14, 0x00000059)
 }
 
 pub(crate) fn radius() -> Pixels {
