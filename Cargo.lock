@@ -7762,7 +7762,7 @@ dependencies = [
 
 [[package]]
 name = "z-img-tools-gpui"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "futures",
  "gpui",

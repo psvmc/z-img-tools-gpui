@@ -159,13 +159,15 @@ fn mode_card(
                 })
                 .child(mode.title()),
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
+        .on_click(cx.listener(move |this, _, window, cx| {
             if this.is_processing {
                 return;
             }
             this.mode = mode;
             this.persist();
             cx.notify();
+            // 新模式首次显示的滑块需要先经第一帧布局测量，再补一帧绘制到正确位置。
+            ImageToolApp::settle_slider_layout(window, cx);
         }))
 }
 
@@ -386,13 +388,15 @@ pub(crate) fn render_params_panel(
                                                     })
                                                     .cursor_pointer()
                                                     .child(format.label())
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
                                                         if this.is_processing {
                                                             return;
                                                         }
                                                         this.convert_format = format;
                                                         this.persist();
                                                         cx.notify();
+                                                        // 目标格式切换会挂载/隐藏质量滑块，补一帧让其按实测宽度重绘。
+                                                        ImageToolApp::settle_slider_layout(window, cx);
                                                     }))
                                             }),
                                         ),

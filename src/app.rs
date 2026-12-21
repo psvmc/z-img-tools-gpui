@@ -401,6 +401,9 @@ impl ImageToolApp {
             }),
         );
 
+        // 参数栏滑块按上一帧实测宽度绘制；启动后补一帧让其按真实宽度重绘。
+        Self::settle_slider_layout(window, cx);
+
         Self {
             mode: ModeKey::parse(&config.mode),
             paths: Vec::new(),
@@ -464,6 +467,15 @@ impl ImageToolApp {
             toast_seq: 0,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// 参数栏滑块组件按上一帧实测宽度绘制，首次挂载时首帧宽度为 0，会短暂画错。
+    /// 这里跨两帧安排一次重绘：第一帧完成布局测量，第二帧开始前触发刷新，使滑块立即绘制到正确位置。
+    pub(crate) fn settle_slider_layout(window: &mut Window, cx: &mut Context<Self>) {
+        let entity_id = cx.entity_id();
+        cx.on_next_frame(window, move |_, window, _| {
+            window.on_next_frame(move |_, cx| cx.notify(entity_id));
+        });
     }
 
     pub(crate) fn version() -> &'static str {
