@@ -674,15 +674,13 @@ pub(crate) fn render_sidebar(
         .child(
             div()
                 .flex_shrink_0()
-                .h(px(38.))
+                .h(px(46.))
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(10.))
                 .px(px(14.))
                 .bg(theme::sidebar())
-                .border_t(theme::hairline())
-                .border_color(theme::border().alpha(0.9))
                 .child(
                     div()
                         .h(px(26.))
@@ -690,9 +688,7 @@ pub(crate) fn render_sidebar(
                         .items_center()
                         .px(px(10.))
                         .rounded_full()
-                        .border(theme::hairline())
-                        .border_color(theme::border())
-                        .bg(theme::card())
+                        .px(px(10.))
                         .text_size(px(11.))
                         .text_color(theme::text_muted())
                         .child(format!("v{}", ImageToolApp::version())),
@@ -700,25 +696,20 @@ pub(crate) fn render_sidebar(
                 .child(
                     div()
                         .id("open_settings")
-                        .h(px(26.))
+                        .size(px(26.))
                         .flex()
                         .items_center()
-                        .px(px(12.))
+                        .justify_center()
                         .rounded_full()
-                        .border(theme::hairline())
-                        .border_color(theme::border().alpha(0.8))
                         .bg(theme::card())
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text_secondary())
+                        .text_color(theme::accent())
                         .cursor_pointer()
                         .hover(|style| {
                             style
-                                .text_color(theme::accent())
-                                .border_color(theme::accent().alpha(0.35))
+                                .text_color(theme::accent_hover())
                                 .bg(theme::card_hover())
                         })
-                        .child("设置")
+                        .child(Icon::empty().path("icons/settings.svg").size(px(15.)))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_settings = true;
                             cx.notify();

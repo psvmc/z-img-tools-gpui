@@ -245,7 +245,7 @@ pub(crate) fn render_icon_gen(
                                 .primary()
                                 .disabled(app.is_generating)
                                 .icon(Icon::empty().path("icons/plus.svg"))
-                                .label("选择PNG图片")
+                                .label("PNG图片")
                                 .on_click(cx.listener(|this, _, _, cx| this.pick_icon_source(cx))),
                         )
                         .child(

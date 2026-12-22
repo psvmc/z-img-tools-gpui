@@ -66,10 +66,6 @@ fn status_colors(status: FileStatus) -> (gpui::Hsla, gpui::Hsla) {
     }
 }
 
-fn action_divider() -> impl IntoElement {
-    div().w(theme::hairline()).h(px(24.)).bg(theme::border())
-}
-
 fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl IntoElement {
     let title = app.mode.title();
     let desc = app.mode.desc();
@@ -188,7 +184,6 @@ fn render_header(app: &mut ImageToolApp, cx: &mut Context<ImageToolApp>) -> impl
                         .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
                 )
                 .child(div().flex_1())
-                .child(action_divider())
                 .child(
                     Button::new("run_or_stop")
                         .border(theme::hairline())
@@ -450,7 +445,7 @@ pub(crate) fn render_status_bar(
 ) -> impl IntoElement {
     div()
         .flex_shrink_0()
-        .h(px(38.))
+        .h(px(46.))
         .px(px(16.))
         .flex()
         .items_center()
